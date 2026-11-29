@@ -239,7 +239,7 @@ void loop() {
   if (gameState == GameState::Playing && now - lastFrameAt >= FRAME_MS) {
     const uint32_t elapsed = now - lastFrameAt;
     lastFrameAt = now;
-    const float deltaSeconds = min(elapsed, 50UL) / 1000.0f;
+    const float deltaSeconds = min(elapsed, static_cast<uint32_t>(50)) / 1000.0f;
     updateGame(deltaSeconds, now);
     drawScene();
   }
