@@ -46,6 +46,7 @@ PAGE_FILES = {
 HELLO = re.compile(rb"BIGSCREEN \d+ ([a-z0-9][a-z0-9-]{0,39}) \d+\r?\n")
 INPUTS = (b"D", b"U", b"L", b"l", b"R", b"r")
 POINTER = re.compile(rb"P(\d{1,3})")
+KEY = re.compile(rb"[Yy][a-z0-9]")
 DEBUG_LETTERS = re.compile(rb"[A-Za-z]{1,32}")
 LOCAL_NAMES = ("127.0.0.1", "localhost")
 
@@ -404,6 +405,10 @@ class App:
                 elif self.path == "/input" and pointer and int(pointer.group(1)) <= 255:
                     # The mouse position across the picture, as one byte.
                     app.link.send(PREFIX + b"P" + bytes([int(pointer.group(1))]))
+                    self.reply(200, b"ok")
+                elif self.path == "/input" and KEY.fullmatch(body):
+                    # A key that the game asked for by name, going down (Y) or up (y).
+                    app.link.send(PREFIX + body)
                     self.reply(200, b"ok")
                 elif self.path == "/debug" and DEBUG_LETTERS.fullmatch(body):
                     # Plain letters only mean something to a game built with its test hooks.

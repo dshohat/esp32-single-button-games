@@ -10,6 +10,7 @@ The game's README says how to start it. On the page:
 - V switches between the colour view and an enlarged copy of the kit's own screen.
 - Space, Enter, the up and down arrow keys or a mouse click act as the kit's button.
 - The left and right arrow keys and the mouse steer in games that use them.
+- A game can ask for more keys. Its README lists them.
 
 ## Files
 
@@ -27,7 +28,7 @@ All but `view.js` are the same in every game that has a big screen. The program 
 1. Copy this folder and `src/big_screen.h` into the game.
 2. In `setup()`, replace `Serial.begin(115200)` with `bigScreen.begin("<game folder name>", 1, describeGame)`. Your `describeGame` adds the facts that never change.
 3. In `loop()`, call `bigScreen.poll()` on every pass. Once a frame, build the report with `bigScreen.state()`, send it with `bigScreen.sendState()`, then call `bigScreen.sendPixels(display.getBuffer(), 1024)` just before `display.display()`.
-4. Treat `bigScreen.takePress()` as one more button press. Put `"steer":1` in the facts to get the left and right keys through `bigScreen.steer()` and `bigScreen.takeSteer()`, and `"pointer":1` to get the mouse through `bigScreen.pointer()`.
+4. Treat `bigScreen.takePress()` as one more button press. Put `"steer":1` in the facts to get the left and right keys through `bigScreen.steer()` and `bigScreen.takeSteer()`, and `"pointer":1` to get the mouse through `bigScreen.pointer()`. Name more keys, as in `"keys":"asdw"`, to get them through `bigScreen.keyHeld()` and `bigScreen.takeKey()`; F and V belong to the page.
 5. Rewrite `view.js` for the game: a module whose default export has `version` (the number given to `begin`), `setup(info)` and `draw(ctx, state, ahead, screen)`. It draws in the kit's 128 x 64 units. `ahead` is the time in seconds since the report was made, for carrying motion on.
 
 Without a `view.js` the page shows the enlarged copy of the kit's screen.

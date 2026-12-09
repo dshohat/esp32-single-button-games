@@ -8,7 +8,7 @@
 // both as JSON text, and the computer draws the picture with the game's
 // bigscreen/view.js. The computer can also ask for copies of the kit's own screen.
 //
-// Computer to kit: COMMAND_PREFIX and one character ('P' is followed by one more byte).
+// Computer to kit: COMMAND_PREFIX and one character ('P', 'Y' and 'y' are followed by one more byte).
 // Kit to computer: 0xA5 0x5A, type, 16-bit length, payload, 16-bit Fletcher checksum.
 // The port runs at NORMAL_BAUD until a computer starts the link, and returns to
 // it when the computer has sent nothing for QUIET_MS.
@@ -61,10 +61,17 @@ class BigScreenLink {
   void poll(ByteFn other = nullptr) {
     while (Serial.available()) {
       const int value = Serial.read();
-      if (valueNext_) {
-        valueNext_ = false;
-        pointer_ = value;
-        pointed_ = true;
+      if (awaiting_) {
+        const char command = awaiting_;
+        awaiting_ = 0;
+        if (command == 'P') {
+          pointer_ = value;
+          pointed_ = true;
+        } else if (command == 'Y') {
+          keyDown(static_cast<char>(value));
+        } else {
+          keyUp(static_cast<char>(value));
+        }
         heardAt_ = millis();
       } else if (commandNext_) {
         commandNext_ = false;
@@ -133,6 +140,23 @@ class BigScreenLink {
     return pointed;
   }
 
+  // Whether a key is held on the computer's keyboard. Only the keys that the
+  // game's facts name, as in "keys":"asdw", are sent.
+  bool keyHeld(char key) const {
+    for (const char held : heldKeys_) {
+      if (held == key) return true;
+    }
+    return false;
+  }
+
+  // The next key that went down, oldest first, or 0 when there is none.
+  char takeKey() {
+    if (keyTail_ == keyHead_) return 0;
+    const char key = keyQueue_[keyTail_];
+    keyTail_ = (keyTail_ + 1) % sizeof(keyQueue_);
+    return key;
+  }
+
  private:
   static constexpr uint8_t COMMAND_PREFIX = 0x02;
   static constexpr uint32_t QUIET_MS = 3000;
@@ -184,8 +208,10 @@ class BigScreenLink {
         right_ = false;
         break;
       case 'P':
-        // The next byte is the mouse position.
-        valueNext_ = true;
+      case 'Y':
+      case 'y':
+        // The next byte is the mouse position, or the key that went down or up.
+        awaiting_ = static_cast<char>(command);
         break;
       case 'X':
         stop();
@@ -196,12 +222,35 @@ class BigScreenLink {
     heardAt_ = millis();
   }
 
+  void keyDown(char key) {
+    char *slot = nullptr;
+    for (char &held : heldKeys_) {
+      // The keyboard repeats a key that stays down.
+      if (held == key) return;
+      if (!held && !slot) slot = &held;
+    }
+    if (slot) *slot = key;
+    const uint8_t next = (keyHead_ + 1) % sizeof(keyQueue_);
+    if (next == keyTail_) return;
+    keyQueue_[keyHead_] = key;
+    keyHead_ = next;
+  }
+
+  void keyUp(char key) {
+    for (char &held : heldKeys_) {
+      if (held == key) held = 0;
+    }
+  }
+
   void stop() {
     if (!linked_) return;
     linked_ = false;
-    button_ = pressed_ = left_ = right_ = streamPixels_ = grabPixels_ = valueNext_ = pointed_ = false;
+    button_ = pressed_ = left_ = right_ = streamPixels_ = grabPixels_ = pointed_ = false;
     steered_ = 0;
     pointer_ = -1;
+    awaiting_ = 0;
+    keyHead_ = keyTail_ = 0;
+    memset(heldKeys_, 0, sizeof(heldKeys_));
     Serial.flush();
     Serial.updateBaudRate(NORMAL_BAUD);
   }
@@ -255,7 +304,11 @@ class BigScreenLink {
   bool left_ = false;
   bool right_ = false;
   int8_t steered_ = 0;
-  bool valueNext_ = false;
+  char awaiting_ = 0;  // the command whose value is the next byte
+  char heldKeys_[8] = {};
+  char keyQueue_[8] = {};
+  uint8_t keyHead_ = 0;
+  uint8_t keyTail_ = 0;
   bool pointed_ = false;
   int16_t pointer_ = -1;
   uint32_t heardAt_ = 0;

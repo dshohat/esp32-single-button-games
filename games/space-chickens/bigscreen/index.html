@@ -244,7 +244,9 @@ function swapView() {
 }
 
 // D is the kit's button; L and R are steering keys for games that can be steered.
+// A key that the game names in its facts is passed on as it is, as Y and the key.
 function controlFor(key) {
+  if (info && typeof info.keys === 'string' && key.length === 1 && info.keys.includes(key)) return 'Y' + key;
   const steering = Boolean(info && info.steer);
   if (key === ' ' || key === 'Enter' || key === 'ArrowUp' || key === 'ArrowDown') return 'D';
   if (key === 'ArrowLeft') return steering ? 'L' : 'D';
@@ -267,7 +269,7 @@ function release(key) {
   const control = keysDown.get(key);
   if (!control) return;
   keysDown.delete(key);
-  if (![...keysDown.values()].includes(control)) send(RELEASE[control]);
+  if (![...keysDown.values()].includes(control)) send(RELEASE[control] || 'y' + control[1]);
 }
 
 window.addEventListener('keydown', (event) => {
