@@ -1,14 +1,15 @@
 # Turbo Kart
 
-A kart race seen from behind your kart: three laps against five rivals on a winding two-lane track.
+A kart race seen from behind your kart: three laps against nine rivals on a winding two-lane track.
 
 ## How to play
 
-- Press to change lane.
+- Press **Button 1** (GPIO 4, or Space / click / ← → on the computer) to change lane.
 - Dodge cones, which spin you out, and oil, which slides you into the other lane.
-- Drive through anything that blinks: question boxes give a turbo or a shield, arrows give a short boost.
-- A turbo smashes cones and knocks rivals aside. A shield absorbs one hit.
-- You start in 6th place. Your place and time when you finish the third lap are your result, and your best time is saved.
+- Drive through blinking question boxes to **save** a **Turbo** or **Shield** power-up in your item slot (if you already hold one, boxes give a quick boost). Arrows give an instant speed boost.
+- Press **Button 2** (any free GPIO pin wired to GND — auto-detected on press — or **W** / **E** on the computer) whenever you want to activate your saved power.
+- A turbo smashes cones, breaks out of a spin, and knocks rivals aside. A shield absorbs one hit.
+- You start in 10th place against 9 tougher rivals that dodge hazards, speed up each lap, and defend their line. Your place and time when you finish the third lap are your result, and your best time is saved.
 
 ## Sound
 

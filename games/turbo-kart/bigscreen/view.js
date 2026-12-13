@@ -18,15 +18,18 @@ const PAD = 3;
 
 // Rates copied from the game, to carry its motion on between two reports.
 const KART_SLIDE = 5.5;
-const RIVAL_SLIDE = 3.0;
+const RIVAL_SLIDE = 3.6;
 const SKYLINE_TURN = 110;
 
 const DEPTH_STEP = 0.1;  // spacing of the road's bend table, in track units
 const BEHIND = -0.62;    // things this far behind the kart have left the picture
 const SCENERY_GAP = 1.5; // track distance between roadside decorations
-const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
 const PLACE_COLOUR = ['#ffd54a', '#e3e9f0', '#f2a766'];
-const BANNER_COLOUR = { 'TURBO!': '#ffb300', 'SHIELD!': '#5ce1ff', 'GO!': '#7dff6b', 'FINAL LAP!': '#ff6b6b' };
+const BANNER_COLOUR = {
+  'TURBO!': '#ffb300', 'SHIELD!': '#5ce1ff', 'GO!': '#7dff6b', 'FINAL LAP!': '#ff6b6b',
+  'GOT TURBO!': '#ffe14d', 'GOT SHIELD!': '#7ae8ff', 'BOOST!': '#35e0ff',
+};
 const SHADOW = 'rgba(0, 0, 0, 0.28)';
 const HAZE = [205, 232, 246];
 const GRASS_HAZE = [140, 200, 140];
@@ -42,6 +45,10 @@ const RIVALS = [
   { body: '#f7c531', dark: '#b07f0c', helmet: '#3a3f4b', stripe: '#f7c531', number: '4' },
   { body: '#a04ee0', dark: '#6524a0', helmet: '#7df0e0', stripe: '#6524a0', number: '5' },
   { body: '#ff8a1f', dark: '#b3540a', helmet: '#2d6cdf', stripe: '#ffffff', number: '6' },
+  { body: '#ec4899', dark: '#9d174d', helmet: '#fef08a', stripe: '#ec4899', number: '7' },
+  { body: '#14b8a6', dark: '#0f766e', helmet: '#f8fafc', stripe: '#0f766e', number: '8' },
+  { body: '#6366f1', dark: '#3730a3', helmet: '#fde047', stripe: '#ffffff', number: '9' },
+  { body: '#1f2937', dark: '#090d16', helmet: '#ef4444', stripe: '#ffd54a', number: '10' },
 ];
 
 let game = null;                // the game's fixed facts
@@ -726,7 +733,7 @@ function drawSpeedLines(ctx, time) {
 
 function drawHud(ctx, state, now, time) {
   label(ctx, `LAP ${Math.min(state.lap + 1, game.laps)}/${game.laps}`, 3, 5, 5.4, { align: 'left' });
-  label(ctx, ORDINAL[state.pl - 1], WIDTH - 3, 5.6, 7,
+  label(ctx, ORDINAL[state.pl - 1] || `${state.pl}th`, WIDTH - 3, 5.6, 7,
         { align: 'right', colour: PLACE_COLOUR[state.pl - 1] || '#ffffff', italic: true });
   if (now.turbo > 0) {
     label(ctx, 'TURBO', MIDDLE, 4.6, 5.4, { colour: Math.sin(time * 20) > 0 ? '#ffe14d' : '#ff9f1c', italic: true });
@@ -737,7 +744,50 @@ function drawHud(ctx, state, now, time) {
   } else {
     label(ctx, clock(now.seconds * 1000), MIDDLE, 5, 5.4);
   }
-  if (state.sh) label(ctx, 'SHIELD', 3, 11.2, 3.6, { align: 'left', colour: '#5ce1ff' });
+
+  // Saved power item slot (Mario Kart style) under the lap counter.
+  const pw = state.pw || 0;
+  const b2Pin = state.b2 !== undefined ? state.b2 : -1;
+  const b2Label = b2Pin >= 0 ? `BTN 2 (D${b2Pin})` : 'BTN 2 / W';
+  if (pw > 0) {
+    const isTurbo = pw === 1;
+    const accent = isTurbo ? '#ffb300' : '#5ce1ff';
+    const pulse = 0.78 + 0.22 * Math.sin(time * 10);
+    ctx.fillStyle = 'rgba(8, 12, 28, 0.88)';
+    box(ctx, 2.5, 9.2, 31.5, 9.6, 1.8);
+    ctx.strokeStyle = isTurbo ? `rgba(255, 195, 40, ${pulse})` : `rgba(92, 225, 255, ${pulse})`;
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.roundRect(2.5, 9.2, 31.5, 9.6, 1.8);
+    ctx.stroke();
+    // Mini power badge icon on the left side of the slot.
+    ctx.fillStyle = accent;
+    if (isTurbo) {
+      shape(ctx, [7.6, 10.6, 4.9, 14.3, 7.0, 14.3, 6.2, 17.5, 9.5, 13.3, 7.3, 13.3]);
+    } else {
+      shape(ctx, [7.2, 10.7, 9.6, 11.7, 9.3, 14.8, 7.2, 17.3, 5.1, 14.8, 4.8, 11.7]);
+    }
+    label(ctx, isTurbo ? 'TURBO' : 'SHIELD', 11.4, 12.6, 3.6, { align: 'left', colour: accent, italic: true, weight: 900 });
+    label(ctx, `${b2Label} TO USE`, 11.4, 16.4, 2.05, { align: 'left', colour: '#e2e8f0', weight: 700 });
+  }
+  if (state.sh) {
+    label(ctx, 'SHIELD ACTIVE', WIDTH - 3, 11.5, 3.2, { align: 'right', colour: '#5ce1ff', weight: 800 });
+  }
+  // Live Button 2 status indicator so you can see the second button respond on screen.
+  if (state.b2d || b2Pin >= 0) {
+    const active = Boolean(state.b2d);
+    const pillText = active
+      ? (b2Pin >= 0 ? `BTN 2 (D${b2Pin}) ACTIVE` : 'POWER KEY ACTIVE')
+      : `BTN 2 READY (D${b2Pin})`;
+    ctx.fillStyle = active ? 'rgba(16, 185, 129, 0.92)' : 'rgba(8, 12, 28, 0.72)';
+    box(ctx, 2.5, 58.6, active ? 30.5 : 26.5, 3.8, 1.0);
+    ctx.strokeStyle = active ? '#bbf7d0' : 'rgba(148, 163, 184, 0.5)';
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    ctx.roundRect(2.5, 58.6, active ? 30.5 : 26.5, 3.8, 1.0);
+    ctx.stroke();
+    label(ctx, pillText, 4.0, 60.55, 2.05, { align: 'left', colour: active ? '#ffffff' : '#cbd5e1', outline: 'none', weight: 800 });
+  }
 }
 
 function drawBanner(ctx, text, time) {
@@ -775,6 +825,12 @@ function drawTitle(ctx, state, time) {
   label(ctx, 'TURBO KART', MIDDLE, 10.5, 15, { colour: gold, italic: true, weight: 900, outline: '#141a3a' });
   if (state.best) label(ctx, 'BEST ' + clock(state.best), MIDDLE, 23, 5, { colour: '#ffe14d' });
   drawPrompt(ctx, 'PRESS SPACE TO START', 36, time);
+  if (state.b2d || (state.b2 !== undefined && state.b2 >= 0)) {
+    const active = Boolean(state.b2d);
+    const pin = state.b2 >= 0 ? `D${state.b2}` : 'W/E';
+    label(ctx, active ? `BTN 2 (${pin}) PRESSED!` : `BTN 2 DETECTED ON ${pin}`, MIDDLE, 58, 3.3,
+          { colour: active ? '#4ade80' : '#9fe8ff', weight: 800 });
+  }
 }
 
 function drawBackdrop(ctx, strength) {
@@ -790,13 +846,13 @@ function drawHelp(ctx, time) {
   label(ctx, 'HOW TO PLAY', MIDDLE, 6.5, 7, { colour: '#ffe14d', italic: true, weight: 900 });
   const lines = [
     [(x, y) => { ctx.translate(x, y + 3.6); ctx.scale(0.5, 0.5); drawKart(ctx, PLAYER, 0, 1); },
-      'SPACE or  ←  →  changes lane'],
-    [(x, y) => { ctx.translate(x - 3, y + 2.6); ctx.scale(0.5, 0.5); drawCone(ctx); ctx.translate(13, -2); drawOil(ctx); },
-      'Dodge the cones and the oil'],
+      'BTN 1 / SPACE / ← → changes lane'],
     [(x, y) => { ctx.translate(x - 3.5, y + 3.2); ctx.scale(0.5, 0.5); drawBox(ctx, time); ctx.translate(17, 0); ctx.scale(0.6, 0.6); drawPad(ctx, time); },
-      'Boxes and arrows are boosts'],
+      'Boxes save power · BTN 2 / W uses it'],
+    [(x, y) => { ctx.translate(x - 3, y + 2.6); ctx.scale(0.5, 0.5); drawCone(ctx); ctx.translate(13, -2); drawOil(ctx); },
+      'Dodge extra cones and oil slicks'],
     [(x, y) => { ctx.translate(x, y + 3); ctx.scale(0.42, 0.42); drawKart(ctx, RIVALS[0], 0, 1); },
-      'Pass the rivals over 3 laps'],
+      'Beat 9 tougher rivals over 3 laps'],
   ];
   lines.forEach(([picture, text], i) => {
     const y = 17.5 + i * 9.4;
@@ -859,8 +915,8 @@ function draw(ctx, state, ahead, screen) {
 }
 
 export default {
-  version: 1,
-  hints: '← → pick a lane · Space or a click changes lane',
+  version: 3,
+  hints: '← → pick lane · Space / click / BTN 1 changes lane · BTN 2 / W / E uses saved power',
   setup,
   draw,
 };
