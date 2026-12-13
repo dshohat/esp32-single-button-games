@@ -37,7 +37,7 @@ static constexpr float ROUND_SECONDS = 60.0f;
 static constexpr uint8_t ROUNDS_TO_WIN = 2;
 static constexpr float INTRO_SECONDS = 1.7f;
 
-static constexpr float FLOOR_Y = 60.0f;
+static constexpr float FLOOR_Y = 54.0f;
 static constexpr float HOME_X[2] = {51.0f, 77.0f};
 static constexpr float ENTRY_X[2] = {25.0f, 103.0f};
 static constexpr float REACH = 32.0f;  // blows land when the fighters are no further apart
@@ -50,29 +50,76 @@ static constexpr float KICK_HITS_AT = 0.22f;
 static constexpr float CHAINED_KICK_HITS_AT = 0.15f;
 static constexpr float KICK_RECOVERY = 0.32f;
 static constexpr float BLOCKED_KICK_RECOVERY = 0.58f;
+static constexpr float UPPER_HITS_AT = 0.15f;
+static constexpr float UPPER_RECOVERY = 0.36f;
+static constexpr float BLOCKED_UPPER_RECOVERY = 0.54f;
+static constexpr float DASH_HITS_AT = 0.14f;
+static constexpr float DASH_ENDS_AT = 0.44f;
+static constexpr float HALF_CHARGE = 50.0f;
 static constexpr float SPECIAL_FIRES_AT = 0.45f;
 static constexpr float SPECIAL_ENDS_AT = 0.95f;
 static constexpr float BLAST_SPEED = 45.0f;
+static constexpr float MEGA_BLAST_SPEED = 62.0f;
 // A blow leaves its victim unable to act for a little less time than the attacker
 // needs to strike again, so that every further blow can be blocked.
 static constexpr float PUNCH_STUN = 0.29f;
 static constexpr float KICK_STUN = 0.38f;
+static constexpr float UPPER_STUN = 0.44f;
+static constexpr float DASH_STUN = 0.44f;
 static constexpr float BLOCK_STUN = 0.15f;
 static constexpr float DOWN_SECONDS = 0.85f;
 static constexpr float RISE_SECONDS = 0.40f;
 
 static constexpr float PUNCH_DAMAGE = 6.0f;
 static constexpr float KICK_DAMAGE = 11.0f;
+static constexpr float UPPER_DAMAGE = 16.0f;
+static constexpr float DASH_DAMAGE = 18.0f;
 static constexpr float SPECIAL_DAMAGE = 26.0f;
+static constexpr float MEGA_SPECIAL_DAMAGE = 38.0f;
 static constexpr float BLOCKED_KICK_DAMAGE = 2.0f;
+static constexpr float BLOCKED_UPPER_DAMAGE = 5.0f;
+static constexpr float BLOCKED_DASH_DAMAGE = 6.0f;
 static constexpr float BLOCKED_SPECIAL_DAMAGE = 8.0f;
+static constexpr float BLOCKED_MEGA_DAMAGE = 14.0f;
+static constexpr float COUNTER_DAMAGE = 6.0f;
+static constexpr float STORM_BONUS_DAMAGE = 10.0f;
 
 // What fills the special bar.
 static constexpr float PUNCH_CHARGE = 10.0f;
 static constexpr float KICK_CHARGE = 16.0f;
+static constexpr float UPPER_CHARGE = 20.0f;
 static constexpr float HURT_CHARGE = 8.0f;
 static constexpr float BLOCK_CHARGE = 6.0f;
 static constexpr float BLOCKED_CHARGE = 4.0f;
+static constexpr float COUNTER_BONUS_CHARGE = 10.0f;
+
+// Abilities unlocked one per match win in single-player mode.
+enum AbilityBit : uint8_t {
+  AB_UPPERCUT = 1 << 0,
+  AB_COUNTER = 1 << 1,
+  AB_DRAIN = 1 << 2,
+  AB_FURY = 1 << 3,
+  AB_MEGA = 1 << 4,
+  AB_PHOENIX = 1 << 5,
+  AB_STORM = 1 << 6,
+};
+static constexpr uint8_t MAX_ABILITIES = 7;
+
+struct AbilityInfo {
+  const char *name;
+  const char *shortName;
+  const char *oledTip;
+  const char *screenTip;
+};
+static constexpr AbilityInfo ABILITIES[MAX_ABILITIES] = {
+    {"UPPERCUT", "UPR", "TAP x3 / BTN2", "Tap x3, press E, or Button 2 (<50% bar)"},
+    {"COUNTER", "CTR", "BLOCK ZAPS FOE", "Blocking shocks the rival for 6 dmg"},
+    {"DRAIN", "DRN", "HITS HEAL YOU", "Every clean blow heals you"},
+    {"FURY", "FRY", "+DMG & CHARGE", "+25% damage and +45% special charge"},
+    {"MEGA BLAST", "MGA", "SUPER SPECIAL", "Huge high-speed special (38 dmg)"},
+    {"PHOENIX", "PHX", "REVIVE 1x/RND", "Cheat death once per round with 35 HP + full bar"},
+    {"SKY STORM", "STM", "3RD HIT ZAPS", "Every 3rd clean hit calls down sky lightning (+10 dmg)"},
+};
 
 // One button: down is the guard, a press shorter than TAP_SECONDS is a blow, and
 // holding for SPECIAL_HOLD lets a full bar loose.
@@ -111,9 +158,9 @@ struct Rival {
   float reacts;    // seconds it needs to react
 };
 static constexpr Rival RIVALS[] = {
-    {"ROOKIE", 1.30f, 0.10f, 0.25f, 0.30f, 0.30f, 0.30f}, {"TORA", 1.00f, 0.18f, 0.45f, 0.50f, 0.50f, 0.25f},
-    {"BRICK", 0.85f, 0.25f, 0.60f, 0.65f, 0.65f, 0.21f},  {"VIPER", 0.70f, 0.30f, 0.75f, 0.80f, 0.80f, 0.17f},
-    {"MASTER", 0.55f, 0.35f, 0.88f, 0.92f, 0.90f, 0.13f},
+    {"ROOKIE", 0.95f, 0.16f, 0.42f, 0.48f, 0.45f, 0.24f}, {"TORA", 0.76f, 0.24f, 0.58f, 0.65f, 0.62f, 0.20f},
+    {"BRICK", 0.62f, 0.30f, 0.72f, 0.78f, 0.75f, 0.17f},  {"VIPER", 0.50f, 0.36f, 0.84f, 0.88f, 0.86f, 0.14f},
+    {"MASTER", 0.40f, 0.40f, 0.92f, 0.95f, 0.92f, 0.11f}, {"SHOGUN", 0.33f, 0.44f, 0.96f, 0.98f, 0.96f, 0.09f},
 };
 
 // ---------------- Poses ----------------
@@ -152,6 +199,12 @@ static constexpr Pose CHEER = {
     {{0, 28}, {0, 23}, {0, 13}, {5, 25}, {6, 30}, {-5, 25}, {-6, 30}, {2, 6}, {3, 0}, {-2, 6}, {-3, 0}}};
 static constexpr Pose SLUMP = {
     {{4, 24}, {2, 21}, {0, 12}, {3, 15}, {4, 10}, {0, 15}, {0, 10}, {2, 6}, {3, 0}, {-2, 6}, {-3, 0}}};
+static constexpr Pose UPPER_LOW = {
+    {{3, 21}, {2, 16}, {0, 8}, {4, 11}, {8, 10}, {-3, 13}, {-1, 16}, {6, 5}, {7, 0}, {-4, 5}, {-7, 0}}};
+static constexpr Pose UPPER_HIGH = {
+    {{4, 31}, {3, 26}, {1, 16}, {8, 30}, {11, 38}, {-3, 22}, {-5, 19}, {6, 11}, {6, 5}, {-2, 9}, {-4, 3}}};
+static constexpr Pose DASH_LUNGE = {
+    {{11, 22}, {8, 19}, {1, 11}, {15, 20}, {21, 21}, {-2, 16}, {-7, 17}, {9, 7}, {12, 1}, {-5, 6}, {-10, 0}}};
 
 Adafruit_SSD1306 display(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);
 Preferences prefs;
@@ -168,7 +221,9 @@ static const Note SFX_ROUND[] = {{523, 90}, {659, 90}, {784, 160}};
 static const Note SFX_FIGHT[] = {{880, 260}};
 static const Note SFX_PUNCH[] = {{196, 25}, {147, 35}};
 static const Note SFX_KICK[] = {{165, 30}, {110, 55}};
+static const Note SFX_UPPER[] = {{220, 30}, {330, 35}, {494, 55}};
 static const Note SFX_BLOCK[] = {{1319, 20}, {988, 25}};
+static const Note SFX_COUNTER[] = {{880, 25}, {1319, 30}, {1760, 45}};
 static const Note SFX_SPECIAL[] = {{262, 60}, {392, 60}, {523, 60}, {784, 60}, {1047, 140}};
 static const Note SFX_BLAST[] = {{131, 60}, {98, 80}, {65, 200}};
 static const Note SFX_KO[] = {{392, 140}, {262, 140}, {131, 380}};
@@ -207,26 +262,69 @@ void updateSound() {
   setTone(soundIndex < soundLength ? sound[soundIndex].frequency : 0);
 }
 
-// ---------------- Button ----------------
+// ---------------- Buttons ----------------
 
 bool buttonDown = false;
 bool kitPress = false;
+// Auto-detect physical Button 2 on any safe free GPIO wired to GND (e.g. D16).
+static constexpr uint8_t BUTTON2_PINS[] = {2, 5, 12, 13, 14, 15, 16, 17, 18, 19, 25, 26, 27, 32, 33};
+bool btn2Active[countOf(BUTTON2_PINS)] = {};
+bool btn2Down[countOf(BUTTON2_PINS)] = {};
+uint32_t btn2EdgeAt[countOf(BUTTON2_PINS)] = {};
+int8_t detectedButton2Pin = -1;
+bool button2Held = false;
+bool kitPress2 = false;
+
 #ifdef DUEL_DEBUG_HOOKS
 // Stands in for a finger on the kit's button in tests.
 bool testFinger = false;
 #endif
 
+void initButton2() {
+  for (size_t i = 0; i < countOf(BUTTON2_PINS); ++i) pinMode(BUTTON2_PINS[i], INPUT_PULLUP);
+  delay(8);
+  for (size_t i = 0; i < countOf(BUTTON2_PINS); ++i) {
+    bool high = true;
+    for (int s = 0; s < 5; ++s) {
+      if (digitalRead(BUTTON2_PINS[i]) != HIGH) high = false;
+      delay(1);
+    }
+    btn2Active[i] = high;
+  }
+}
+
 // Reports a press on its first edge, then ignores contact bounce for 25 ms.
 void readButton() {
   static uint32_t edgeAt = 0;
+  const uint32_t now = millis();
   bool down = digitalRead(PIN_BUTTON) == LOW;
 #ifdef DUEL_DEBUG_HOOKS
   down = down || testFinger;
 #endif
-  if (down == buttonDown || millis() - edgeAt < 25) return;
-  buttonDown = down;
-  edgeAt = millis();
-  if (down) kitPress = true;
+  if (down != buttonDown && now - edgeAt >= 25) {
+    buttonDown = down;
+    edgeAt = now;
+    if (down) kitPress = true;
+  }
+
+  bool any2 = false;
+  for (size_t i = 0; i < countOf(BUTTON2_PINS); ++i) {
+    if (!btn2Active[i]) continue;
+    const bool d2 = digitalRead(BUTTON2_PINS[i]) == LOW;
+    if (d2 != btn2Down[i] && now - btn2EdgeAt[i] >= 25) {
+      btn2Down[i] = d2;
+      btn2EdgeAt[i] = now;
+      if (d2) {
+        if (detectedButton2Pin != static_cast<int8_t>(BUTTON2_PINS[i])) {
+          detectedButton2Pin = static_cast<int8_t>(BUTTON2_PINS[i]);
+          Serial.printf("Button 2 detected on GPIO %d\n", static_cast<int>(detectedButton2Pin));
+        }
+        kitPress2 = true;
+      }
+    }
+    if (btn2Down[i]) any2 = true;
+  }
+  button2Held = any2;
 }
 
 // Shows the game in colour on a computer and takes its keys.
@@ -234,14 +332,16 @@ BigScreenLink bigScreen;
 
 // ---------------- Fighters ----------------
 
-enum class Act : uint8_t { Idle, Punch, Kick, Block, Hurt, Special, Down, Rise, Win, Lose };
-enum : uint8_t { BLOW_NONE, BLOW_PUNCH, BLOW_KICK, BLOW_SPECIAL, BLOW_BLOCKED };
-enum : uint8_t { WANT_NONE, WANT_PUNCH, WANT_KICK, WANT_SPECIAL };
+enum class Act : uint8_t { Idle, Punch, Kick, Block, Hurt, Special, Down, Rise, Win, Lose, Uppercut, Dash };
+enum : uint8_t { BLOW_NONE, BLOW_PUNCH, BLOW_KICK, BLOW_SPECIAL, BLOW_BLOCKED, BLOW_UPPER, BLOW_COUNTER, BLOW_DASH, BLOW_STORM };
+enum : uint8_t { WANT_NONE, WANT_PUNCH, WANT_KICK, WANT_SPECIAL, WANT_UPPER, WANT_DASH };
 
 // What a player, or the computer playing a fighter, asks for in one frame.
 struct Commands {
   bool punch;
   bool kick;
+  bool uppercut;
+  bool dash;
   bool special;
   bool block;
 };
@@ -291,6 +391,7 @@ struct Blast {
   float x;
   float age;
   uint8_t owner;
+  bool mega;
 };
 
 // A flash where a blow has just landed.
@@ -323,6 +424,13 @@ int8_t roundWinner = -1;  // 0 or 1, or -1 for nobody
 int8_t matchWinner = -1;
 uint8_t runWins = 0;  // rivals beaten in a row
 uint8_t bestWins = 0;
+uint8_t playerAbilities = 0;  // bitmask of AbilityBit earned during this run
+int8_t unlockedAbility = -1;  // ability index just gained on the current MatchEnd, or -1
+bool phoenixUsed = false;
+float phoenixFlash = 0;
+uint8_t stormHits = 0;
+float stormFlash = 0;
+float stormX = 77.0f;
 bool newBest = false;
 bool saveRecords = true;
 const char *banner = "";
@@ -339,8 +447,33 @@ static float toward(uint8_t side) {
   return side == 0 ? 1.0f : -1.0f;
 }
 
+bool hasAbility(uint8_t side, uint8_t bit) {
+  return !twoPlayers && side == 0 && (playerAbilities & bit) != 0;
+}
+
+bool canUseUppercut(uint8_t side) {
+  if (hasAbility(side, AB_UPPERCUT)) return true;
+  // Tougher computer rivals (TORA+ or Round 2+) can also chain Uppercuts!
+  return !twoPlayers && side == 1 && (stage >= 1 || roundNumber >= 2);
+}
+
 const Rival &rival(unsigned index) {
   return RIVALS[std::min<size_t>(index, countOf(RIVALS) - 1)];
+}
+
+// After round 1 the computer rival powers up even further: faster attacks,
+// sharper blocks, and relentless combos and punishes.
+Rival effectiveRival(unsigned index, uint8_t roundNum) {
+  Rival skill = rival(index);
+  if (roundNum <= 1) return skill;
+  const uint8_t boost = roundNum >= 3 ? 2 : 1;
+  skill.pause = fmaxf(0.24f, skill.pause * (boost == 1 ? 0.72f : 0.62f));
+  skill.guards = fminf(0.48f, skill.guards + 0.06f * boost);
+  skill.blocks = fminf(0.98f, skill.blocks + 0.14f * boost);
+  skill.punishes = fminf(0.98f, skill.punishes + 0.14f * boost);
+  skill.combos = fminf(0.98f, skill.combos + 0.14f * boost);
+  skill.reacts = fmaxf(0.07f, skill.reacts * (boost == 1 ? 0.75f : 0.65f));
+  return skill;
 }
 
 void setState(State next) {
@@ -425,6 +558,15 @@ void choosePose(Fighter &f, uint8_t side) {
     case Act::Lose:
       aimAt(f, SLUMP, 0.4f);
       break;
+    case Act::Uppercut:
+      if (f.actTime < 0.07f) aimAt(f, UPPER_LOW, 0.06f);
+      else if (f.actTime < 0.32f) aimAt(f, UPPER_HIGH, 0.07f);
+      else aimAt(f, STAND, 0.18f);
+      break;
+    case Act::Dash:
+      if (f.actTime < 0.26f) aimAt(f, DASH_LUNGE, 0.05f);
+      else aimAt(f, STAND, 0.16f);
+      break;
   }
 }
 
@@ -436,13 +578,19 @@ void begin(Fighter &f, Act act) {
 }
 
 // Chooses what a fighter does next, now that it is free to act.
-void recover(Fighter &f, const Commands &orders) {
+void recover(Fighter &f, uint8_t side, const Commands &orders) {
   const uint8_t wants = f.wants;
   f.wants = WANT_NONE;
   if (wants == WANT_SPECIAL && f.charge >= FULL_CHARGE) {
     begin(f, Act::Special);
     f.charge = 0;
     play(SFX_SPECIAL);
+  } else if (wants == WANT_DASH && f.charge >= HALF_CHARGE) {
+    begin(f, Act::Dash);
+    f.charge = fmaxf(0.0f, f.charge - HALF_CHARGE);
+    play(SFX_COUNTER);
+  } else if (wants == WANT_UPPER && canUseUppercut(side)) {
+    begin(f, Act::Uppercut);
   } else if (wants == WANT_KICK) {
     begin(f, Act::Kick);
   } else if (wants == WANT_PUNCH) {
@@ -456,12 +604,19 @@ void recover(Fighter &f, const Commands &orders) {
 
 // Moves a fighter's own move on by one frame. A blow that falls due is left in
 // `blow` for the caller to deal, so that two blows in one frame both count.
-void updateFighter(Fighter &f, const Commands &orders, float dt) {
+void updateFighter(Fighter &f, uint8_t side, const Commands &orders, float dt) {
   f.actTime += dt;
   f.blow = BLOW_NONE;
+  const bool canUpper = canUseUppercut(side);
   // A move asked for a moment too early is remembered for a short while.
   if (orders.special && f.charge >= FULL_CHARGE) {
     f.wants = WANT_SPECIAL;
+    f.wantsFor = BUFFER_SECONDS;
+  } else if (orders.dash && f.charge >= HALF_CHARGE) {
+    f.wants = WANT_DASH;
+    f.wantsFor = BUFFER_SECONDS;
+  } else if (orders.uppercut && canUpper) {
+    f.wants = WANT_UPPER;
     f.wantsFor = BUFFER_SECONDS;
   } else if (orders.kick) {
     f.wants = WANT_KICK;
@@ -475,11 +630,11 @@ void updateFighter(Fighter &f, const Commands &orders, float dt) {
 
   switch (f.act) {
     case Act::Idle:
-      recover(f, orders);
+      recover(f, side, orders);
       break;
     case Act::Block:
       if (f.stun > 0) f.stun -= dt;
-      else recover(f, orders);
+      else recover(f, side, orders);
       break;
     case Act::Punch:
       if (!f.struck && f.actTime >= PUNCH_HITS_AT) {
@@ -495,7 +650,7 @@ void updateFighter(Fighter &f, const Commands &orders, float dt) {
         begin(f, Act::Kick);
         f.chained = true;
       } else if (f.actTime >= PUNCH_ENDS_AT) {
-        recover(f, orders);
+        recover(f, side, orders);
       }
       break;
     case Act::Kick: {
@@ -504,25 +659,51 @@ void updateFighter(Fighter &f, const Commands &orders, float dt) {
         f.struck = true;
         f.blow = BLOW_KICK;
       }
-      // A kick that met a guard leaves the kicker open for longer.
-      if (f.actTime >= hitsAt + (f.blocked ? BLOCKED_KICK_RECOVERY : KICK_RECOVERY)) recover(f, orders);
+      // Chaining into an uppercut requires an explicit Uppercut / Button 2 command (or bot combo).
+      if (canUpper && f.wants == WANT_UPPER) {
+        f.chainNext = true;
+        f.wants = WANT_NONE;
+      }
+      if (f.chainNext && f.actTime >= hitsAt + 0.08f) {
+        begin(f, Act::Uppercut);
+        f.chained = true;
+      } else if (f.actTime >= hitsAt + (f.blocked ? BLOCKED_KICK_RECOVERY : KICK_RECOVERY)) {
+        // A kick that met a guard leaves the kicker open for longer.
+        recover(f, side, orders);
+      }
       break;
     }
+    case Act::Uppercut:
+      if (!f.struck && f.actTime >= UPPER_HITS_AT) {
+        f.struck = true;
+        f.blow = BLOW_UPPER;
+      }
+      if (f.actTime >= UPPER_HITS_AT + (f.blocked ? BLOCKED_UPPER_RECOVERY : UPPER_RECOVERY)) {
+        recover(f, side, orders);
+      }
+      break;
+    case Act::Dash:
+      if (!f.struck && f.actTime >= DASH_HITS_AT) {
+        f.struck = true;
+        f.blow = BLOW_DASH;
+      }
+      if (f.actTime >= DASH_ENDS_AT) recover(f, side, orders);
+      break;
     case Act::Hurt:
-      if (f.actTime >= f.stun) recover(f, orders);
+      if (f.actTime >= f.stun) recover(f, side, orders);
       break;
     case Act::Special:
       if (!f.struck && f.actTime >= SPECIAL_FIRES_AT) {
         f.struck = true;
         f.blow = BLOW_SPECIAL;
       }
-      if (f.actTime >= SPECIAL_ENDS_AT) recover(f, orders);
+      if (f.actTime >= SPECIAL_ENDS_AT) recover(f, side, orders);
       break;
     case Act::Down:
       if (f.health > 0 && f.actTime >= DOWN_SECONDS) begin(f, Act::Rise);
       break;
     case Act::Rise:
-      if (f.actTime >= RISE_SECONDS) recover(f, orders);
+      if (f.actTime >= RISE_SECONDS) recover(f, side, orders);
       break;
     case Act::Win:
     case Act::Lose:
@@ -538,46 +719,98 @@ bool untouchable(const Fighter &f) {
 
 // Deals the blow of the fighter on `side` to the other one. `guarded` says
 // whether that one had its guard up.
-void land(uint8_t side, uint8_t blow, bool guarded) {
+void land(uint8_t side, uint8_t blow, bool guarded, bool megaBlast = false) {
   Fighter &from = fighters[side];
   Fighter &to = fighters[side ^ 1];
   if (untouchable(to)) return;
-  if (blow != BLOW_SPECIAL && fabsf(from.x - to.x) > REACH) return;
+  if (blow != BLOW_SPECIAL && blow != BLOW_DASH && fabsf(from.x - to.x) > REACH) return;
+
+  const float dmgMult = hasAbility(side, AB_FURY) ? 1.25f : 1.0f;
+  const float fromChargeMult = hasAbility(side, AB_FURY) ? 1.45f : 1.0f;
+  const float toChargeMult = hasAbility(side ^ 1, AB_FURY) ? 1.45f : 1.0f;
 
   ++to.hurtCount;
-  spark.x = blow == BLOW_SPECIAL ? to.x : from.x + toward(side) * 17.0f;
-  spark.y = FLOOR_Y - (blow == BLOW_KICK ? 16.0f : 21.0f);
+  spark.x = (blow == BLOW_SPECIAL || blow == BLOW_DASH) ? to.x : from.x + toward(side) * 17.0f;
+  spark.y = FLOOR_Y - (blow == BLOW_KICK ? 16.0f : blow == BLOW_UPPER ? 27.0f : 21.0f);
   spark.left = 0.1f;
   spark.guard = guarded;
   if (guarded) {
     from.blocked = true;
-    from.charge += BLOCKED_CHARGE;
-    to.charge += BLOCK_CHARGE;
-    to.health -= blow == BLOW_KICK ? BLOCKED_KICK_DAMAGE : blow == BLOW_SPECIAL ? BLOCKED_SPECIAL_DAMAGE : 0.0f;
+    from.charge += BLOCKED_CHARGE * fromChargeMult;
+    to.charge += BLOCK_CHARGE * toChargeMult;
+    const float chip = blow == BLOW_KICK      ? BLOCKED_KICK_DAMAGE
+                       : blow == BLOW_UPPER   ? BLOCKED_UPPER_DAMAGE
+                       : blow == BLOW_DASH    ? BLOCKED_DASH_DAMAGE
+                       : blow == BLOW_SPECIAL ? (megaBlast ? BLOCKED_MEGA_DAMAGE : BLOCKED_SPECIAL_DAMAGE)
+                                              : 0.0f;
+    to.health -= chip * dmgMult;
     to.stun = BLOCK_STUN;
-    to.shove += blow == BLOW_PUNCH ? 1.5f : blow == BLOW_KICK ? 3.0f : 6.0f;
+    to.shove += blow == BLOW_PUNCH ? 1.5f : blow == BLOW_KICK ? 3.0f : blow == BLOW_UPPER ? 4.5f : blow == BLOW_DASH ? 6.5f : megaBlast ? 9.0f : 6.0f;
     to.hurtKind = BLOW_BLOCKED;
-    play(SFX_BLOCK);
+    if (hasAbility(side ^ 1, AB_COUNTER)) {
+      to.charge += COUNTER_BONUS_CHARGE * toChargeMult;
+      if (!untouchable(from)) {
+        from.health = fmaxf(from.health - COUNTER_DAMAGE, 0);
+        from.shove += 5.5f;
+        ++from.hurtCount;
+        from.hurtKind = BLOW_COUNTER;
+        begin(from, Act::Hurt);
+        from.stun = 0.30f;
+        play(SFX_COUNTER);
+      } else {
+        play(SFX_BLOCK);
+      }
+    } else {
+      play(SFX_BLOCK);
+    }
   } else {
     from.landed = true;
+    float heal = 0;
     if (blow == BLOW_PUNCH) {
-      to.health -= PUNCH_DAMAGE;
-      from.charge += PUNCH_CHARGE;
+      to.health -= PUNCH_DAMAGE * dmgMult;
+      from.charge += PUNCH_CHARGE * fromChargeMult;
+      heal = 3.0f;
       play(SFX_PUNCH);
     } else if (blow == BLOW_KICK) {
-      to.health -= KICK_DAMAGE;
-      from.charge += KICK_CHARGE;
+      to.health -= KICK_DAMAGE * dmgMult;
+      from.charge += KICK_CHARGE * fromChargeMult;
+      heal = 5.0f;
       play(SFX_KICK);
+    } else if (blow == BLOW_UPPER) {
+      to.health -= UPPER_DAMAGE * dmgMult;
+      from.charge += UPPER_CHARGE * fromChargeMult;
+      heal = 7.0f;
+      play(SFX_UPPER);
+    } else if (blow == BLOW_DASH) {
+      to.health -= DASH_DAMAGE * dmgMult;
+      heal = 6.0f;
+      play(SFX_COUNTER);
     } else {
-      to.health -= SPECIAL_DAMAGE;
+      to.health -= (megaBlast ? MEGA_SPECIAL_DAMAGE : SPECIAL_DAMAGE) * dmgMult;
+      heal = 10.0f;
       play(SFX_BLAST);
     }
-    to.charge += HURT_CHARGE;
+    if (hasAbility(side, AB_DRAIN) && from.health > 0) {
+      from.health = fminf(from.health + heal, MAX_HEALTH);
+    }
+    // Sky Storm ability: every 3rd clean blow calls down a thunderbolt!
+    if (hasAbility(side, AB_STORM)) {
+      ++stormHits;
+      if (stormHits >= 3) {
+        stormHits = 0;
+        to.health -= STORM_BONUS_DAMAGE * dmgMult;
+        stormFlash = 0.36f;
+        stormX = to.x;
+        to.hurtKind = BLOW_STORM;
+        play(SFX_COUNTER);
+      }
+    }
+    to.charge += HURT_CHARGE * toChargeMult;
     // The special knocks its victim off its feet.
     begin(to, blow == BLOW_SPECIAL ? Act::Down : Act::Hurt);
-    to.stun = blow == BLOW_PUNCH ? PUNCH_STUN : KICK_STUN;
-    to.shove += blow == BLOW_PUNCH ? 2.5f : blow == BLOW_KICK ? 5.0f : 14.0f;
-    to.hurtKind = blow;
+    to.stun = blow == BLOW_PUNCH ? PUNCH_STUN : blow == BLOW_UPPER ? UPPER_STUN : blow == BLOW_DASH ? DASH_STUN : KICK_STUN;
+    to.shove += blow == BLOW_PUNCH ? 2.5f : blow == BLOW_KICK ? 5.0f : blow == BLOW_UPPER ? 9.0f : blow == BLOW_DASH ? 11.0f : megaBlast ? 18.0f : 14.0f;
+    if (to.hurtKind != BLOW_STORM) to.hurtKind = blow;
   }
   from.charge = fminf(from.charge, FULL_CHARGE);
   to.charge = fminf(to.charge, FULL_CHARGE);
@@ -600,10 +833,10 @@ void moveBlast(float dt) {
   const float way = toward(blast.owner);
   const Fighter &target = fighters[blast.owner ^ 1];
   blast.age += dt;
-  blast.x += way * BLAST_SPEED * dt;
+  blast.x += way * (blast.mega ? MEGA_BLAST_SPEED : BLAST_SPEED) * dt;
   const float gap = (target.x - blast.x) * way;
   if (gap <= 1.0f && !untouchable(target)) {
-    land(blast.owner, BLOW_SPECIAL, target.act == Act::Block);
+    land(blast.owner, BLOW_SPECIAL, target.act == Act::Block, blast.mega);
     blast.live = false;
   } else if (gap < -12.0f || blast.age > 0.8f) {
     blast.live = false;
@@ -617,7 +850,8 @@ Commands think(uint8_t side, float dt) {
   const Fighter &me = fighters[side];
   const Fighter &foe = fighters[side ^ 1];
   Brain &brain = brains[side];
-  const Rival &skill = rival(stage);
+  const Rival skill = side == 1 ? effectiveRival(stage, roundNumber) : rival(stage);
+  const bool harder = side == 1 && roundNumber >= 2;
   Commands orders = {};
 
   // Each move of the rival is judged once, when it starts.
@@ -626,10 +860,11 @@ Commands think(uint8_t side, float dt) {
   brain.seenTime = foe.actTime;
   if (fresh) {
     brain.punished = false;
-    // A kick or a special takes long enough to be seen coming.
+    // A kick, uppercut, dash or special takes long enough to be seen coming.
     const bool special = foe.act == Act::Special;
-    if ((special || (foe.act == Act::Kick && !foe.chained)) && chance() < skill.blocks + (special ? 0.1f : 0.0f)) {
-      brain.reactIn = skill.reacts * (0.8f + 0.4f * chance());
+    const bool heavy = (foe.act == Act::Kick && !foe.chained) || foe.act == Act::Uppercut || foe.act == Act::Dash;
+    if ((special || heavy) && chance() < skill.blocks + (special ? 0.12f : 0.0f)) {
+      brain.reactIn = skill.reacts * (0.75f + 0.35f * chance());
       brain.reactGuard = special ? 0.9f : 0.45f;
     }
   }
@@ -638,12 +873,12 @@ Commands think(uint8_t side, float dt) {
   // After taking a blow it may cover up.
   if (brain.seenHurts != me.hurtCount) {
     brain.seenHurts = me.hurtCount;
-    if (me.act == Act::Hurt && chance() < skill.guards + 0.3f) brain.guardFor = fmaxf(brain.guardFor, me.stun + 0.3f);
+    if (me.act == Act::Hurt && chance() < skill.guards + 0.32f) brain.guardFor = fmaxf(brain.guardFor, me.stun + 0.28f);
   }
 
-  // A kick that bounced off its guard leaves the rival open. A blocked special
-  // does not: nothing reaches its user until it is over.
-  if (foe.blocked && !brain.punished && foe.act == Act::Kick && me.act == Act::Block && me.stun <= 0) {
+  // A kick or uppercut that bounced off its guard leaves the rival open.
+  if (foe.blocked && !brain.punished && (foe.act == Act::Kick || foe.act == Act::Uppercut) && me.act == Act::Block &&
+      me.stun <= 0) {
     brain.punished = true;
     if (chance() < skill.punishes) {
       brain.guardFor = 0;
@@ -653,25 +888,31 @@ Commands think(uint8_t side, float dt) {
     }
   }
 
-  // A punch that got through is followed by a kick.
+  // A punch that got through chains into kick, and tougher bots chain into Uppercut!
   if (me.act == Act::Punch && me.struck && brain.follow) {
     brain.follow = false;
     if (me.landed) orders.punch = true;
+  } else if (me.act == Act::Kick && me.struck && me.landed && canUseUppercut(side) && chance() < skill.combos * 0.65f) {
+    orders.uppercut = true;
   }
 
   if (brain.guardFor > 0) {
     brain.guardFor -= dt;
     orders.block = true;
   } else if ((me.act == Act::Idle || me.act == Act::Block) && (brain.pause -= dt) <= 0) {
-    brain.pause = skill.pause * (0.5f + chance());
-    if (untouchable(foe) || fabsf(me.x - foe.x) > REACH) {
-      // Nothing to hit yet.
-    } else if (me.charge >= FULL_CHARGE && chance() < 0.55f) {
+    brain.pause = skill.pause * (0.45f + 0.9f * chance());
+    if (untouchable(foe)) {
+      // Wait for the rival to become vulnerable.
+    } else if (me.charge >= FULL_CHARGE && chance() < (harder ? 0.90f : 0.72f)) {
       orders.special = true;
+    } else if (me.charge >= HALF_CHARGE && (stage >= 2 || harder) && chance() < (harder ? 0.36f : 0.24f)) {
+      orders.dash = true;
+    } else if (fabsf(me.x - foe.x) > REACH) {
+      // Closing distance.
     } else if (chance() < skill.guards) {
-      brain.guardFor = 0.35f + 0.6f * chance();
+      brain.guardFor = 0.30f + 0.55f * chance();
       orders.block = true;
-    } else if (chance() < 0.18f) {
+    } else if (chance() < (harder ? 0.24f : 0.20f)) {
       orders.kick = true;
     } else {
       orders.punch = true;
@@ -689,25 +930,34 @@ void readPlayers(float dt) {
   static float heldFor = 0;
   asked[0] = asked[1] = Commands{};
 
-  // One button, on the kit or on the computer: down is the guard, a short press
-  // is a blow, and a long one lets a full bar loose.
+  // Button 1 (left, GPIO 4): down = pure guard (never fires specials), short tap = punch/kick.
   const bool screenPress = bigScreen.takePress();
   const bool pressed = kitPress || screenPress;
   kitPress = false;
+  const bool pressedB2 = kitPress2;
+  kitPress2 = false;
   const bool held = buttonDown || bigScreen.buttonDown();
   if (held) {
     heldFor = wasHeld ? heldFor + dt : 0;
     asked[0].block = true;
-    asked[0].special = heldFor >= SPECIAL_HOLD;
   } else if (wasHeld ? heldFor < TAP_SECONDS : pressed) {
-    // A press that came and went between two frames is a tap as well.
     asked[0].punch = true;
   }
   wasHeld = held;
   pressedOne = pressed;
   pressedTwo = false;
 
-  // Keys on the computer: A S D W for the left fighter, J K L I for the right one.
+  // Physical Button 2: fires 100% Ultimate Special, 50% Lightning Dash, or Uppercut/Kick!
+  if (pressedB2) {
+    if (state == State::Fight) {
+      if (fighters[0].charge >= FULL_CHARGE) asked[0].special = true;
+      else if (fighters[0].charge >= HALF_CHARGE) asked[0].dash = true;
+      else if (canUseUppercut(0)) asked[0].uppercut = true;
+      else asked[0].kick = true;
+    }
+  }
+
+  // Keys on the computer: A S D W Q E (P1), J K L I U (P2).
   while (const char key = bigScreen.takeKey()) {
     switch (key) {
       case 'a':
@@ -715,6 +965,12 @@ void readPlayers(float dt) {
         break;
       case 's':
         asked[0].kick = true;
+        break;
+      case 'e':
+        asked[0].uppercut = true;
+        break;
+      case 'q':
+        asked[0].dash = true;
         break;
       case 'w':
         asked[0].special = true;
@@ -725,11 +981,14 @@ void readPlayers(float dt) {
       case 'k':
         asked[1].kick = true;
         break;
+      case 'u':
+        asked[1].dash = true;
+        break;
       case 'i':
         asked[1].special = true;
         break;
     }
-    if (key == 'a' || key == 's' || key == 'd' || key == 'w') pressedOne = true;
+    if (key == 'a' || key == 's' || key == 'd' || key == 'w' || key == 'e' || key == 'q') pressedOne = true;
     else pressedTwo = true;
   }
   if (bigScreen.keyHeld('d')) asked[0].block = true;
@@ -764,6 +1023,10 @@ void startRound() {
   }
   blast.live = false;
   spark.left = 0;
+  phoenixUsed = false;
+  phoenixFlash = 0;
+  stormHits = 0;
+  stormFlash = 0;
   timeLeft = ROUND_SECONDS;
   roundResult = RESULT_NONE;
   roundWinner = -1;
@@ -775,6 +1038,8 @@ void startRound() {
 
 void startMatch(bool withSecondPlayer) {
   twoPlayers = withSecondPlayer;
+  if (twoPlayers) playerAbilities = 0;
+  unlockedAbility = -1;
   for (Fighter &f : fighters) {
     f.wins = 0;
     f.charge = 0;
@@ -789,6 +1054,8 @@ void showTitle() {
   twoPlayers = false;
   stage = 0;
   runWins = 0;
+  playerAbilities = 0;
+  unlockedAbility = -1;
   for (uint8_t side = 0; side < 2; ++side) {
     resetFighter(fighters[side], HOME_X[side]);
     fighters[side].wins = 0;
@@ -816,10 +1083,10 @@ void fight(float dt) {
   if (autopilot) orders[0] = think(0, dt);
   if (dummy && !twoPlayers) {
     orders[1] = forced;
-    forced.punch = forced.kick = forced.special = false;
+    forced.punch = forced.kick = forced.uppercut = forced.special = false;
   }
 #endif
-  for (uint8_t side = 0; side < 2; ++side) updateFighter(fighters[side], orders[side], dt);
+  for (uint8_t side = 0; side < 2; ++side) updateFighter(fighters[side], side, orders[side], dt);
 
   // Both blows of one frame are dealt, so that neither side wins a tie.
   const bool guarded[2] = {fighters[0].act == Act::Block, fighters[1].act == Act::Block};
@@ -828,12 +1095,24 @@ void fight(float dt) {
   for (uint8_t side = 0; side < 2; ++side) {
     if (blows[side] == BLOW_SPECIAL) {
       // The special leaves the hands and takes a moment to arrive.
-      blast = {true, fighters[side].x + toward(side) * 17.0f, 0, side};
+      blast = {true, fighters[side].x + toward(side) * 17.0f, 0, side, hasAbility(side, AB_MEGA)};
     } else if (blows[side] != BLOW_NONE) {
       land(side, blows[side], guarded[side ^ 1]);
     }
   }
   for (uint8_t side = 0; side < 2; ++side) moveFighter(fighters[side], side, dt);
+
+  // Phoenix Second Wind: once per round, cheat death with 35 HP + full Special bar!
+  if (fighters[0].health <= 0 && hasAbility(0, AB_PHOENIX) && !phoenixUsed) {
+    phoenixUsed = true;
+    phoenixFlash = 0.85f;
+    fighters[0].health = 35.0f;
+    fighters[0].charge = FULL_CHARGE;
+    begin(fighters[0], Act::Idle);
+    fighters[1].shove += 10.0f;
+    showBanner("PHOENIX!", 1.0f);
+    play(SFX_SPECIAL);
+  }
 
   const bool out[2] = {fighters[0].health <= 0, fighters[1].health <= 0};
   if (out[0] || out[1]) {
@@ -852,7 +1131,7 @@ void afterRound(float dt) {
   for (uint8_t side = 0; side < 2; ++side) {
     Fighter &f = fighters[side];
     // Whatever a fighter was doing runs out, without hurting anyone.
-    updateFighter(f, nothing, dt);
+    updateFighter(f, side, nothing, dt);
     moveFighter(f, side, dt);
     if (stateTime >= 0.7f && f.act == Act::Idle) {
       if (roundWinner == side) begin(f, Act::Win);
@@ -871,8 +1150,17 @@ void afterRound(float dt) {
     return;
   }
   matchWinner = champion;
+  unlockedAbility = -1;
   if (!twoPlayers && champion == 0) {
     if (runWins < UINT8_MAX) ++runWins;
+    for (uint8_t i = 0; i < MAX_ABILITIES; ++i) {
+      const uint8_t bit = static_cast<uint8_t>(1U << i);
+      if ((playerAbilities & bit) == 0) {
+        playerAbilities |= bit;
+        unlockedAbility = static_cast<int8_t>(i);
+        break;
+      }
+    }
     newBest = runWins > bestWins;
     if (newBest && saveRecords) {
       bestWins = runWins;
@@ -890,6 +1178,8 @@ void step(float dt) {
   gameClock += dt;
   bannerFor = fmaxf(0, bannerFor - dt);
   spark.left = fmaxf(0, spark.left - dt);
+  phoenixFlash = fmaxf(0, phoenixFlash - dt);
+  stormFlash = fmaxf(0, stormFlash - dt);
 
   if (pressedTwo && !twoPlayers) {
     // A second player takes over the right fighter by pressing any of its keys.
@@ -1002,29 +1292,45 @@ void drawArena() {
 }
 
 void drawHud() {
+  static constexpr int SP_WIDTH = 52;
   for (uint8_t side = 0; side < 2; ++side) {
     const Fighter &f = fighters[side];
     const int left = side == 0 ? 0 : OLED_WIDTH - BAR_WIDTH;
-    // What is left of each bar stays next to the clock, as on the arcade machines.
+    // Health bar at the top; what is left stays next to the clock.
     display.drawRect(left, 0, BAR_WIDTH, 6, SSD1306_WHITE);
     const int health = roundToInt((BAR_WIDTH - 2) * f.health / MAX_HEALTH);
     display.fillRect(side == 0 ? left + BAR_WIDTH - 1 - health : left + 1, 1, health, 4, SSD1306_WHITE);
-    // The special bar, which blinks once it is full.
-    const int charge = roundToInt(BAR_WIDTH * f.charge / FULL_CHARGE);
-    if (f.charge < FULL_CHARGE || (frameCount & 2)) {
-      display.fillRect(side == 0 ? left + BAR_WIDTH - charge : left, 7, charge, 2, SSD1306_WHITE);
-    }
-    // One mark for each round won.
+    // One mark for each round won, just under the health bar.
     for (uint8_t i = 0; i < ROUNDS_TO_WIN; ++i) {
       const int x = side == 0 ? BAR_WIDTH - 3 - i * 5 : left + i * 5;
-      if (i < f.wins) display.fillRect(x, 10, 3, 3, SSD1306_WHITE);
-      else display.drawRect(x, 10, 3, 3, SSD1306_WHITE);
+      if (i < f.wins) display.fillRect(x, 7, 3, 3, SSD1306_WHITE);
+      else display.drawRect(x, 7, 3, 3, SSD1306_WHITE);
+    }
+    // Separate special ability bar along the bottom of the screen, below the floor.
+    const int spLeft = side == 0 ? 0 : OLED_WIDTH - SP_WIDTH;
+    const int charge = roundToInt((SP_WIDTH - 2) * f.charge / FULL_CHARGE);
+    display.drawRect(spLeft, 58, SP_WIDTH, 6, SSD1306_WHITE);
+    if (f.charge < FULL_CHARGE || (frameCount & 2)) {
+      display.fillRect(side == 0 ? spLeft + 1 : spLeft + SP_WIDTH - 1 - charge, 59, charge, 4, SSD1306_WHITE);
+    }
+  }
+  // Tiny dots under the left bar show how many abilities the player has unlocked.
+  if (!twoPlayers) {
+    for (uint8_t i = 0; i < MAX_ABILITIES; ++i) {
+      if (playerAbilities & (1U << i)) display.fillRect(1 + i * 4, 8, 2, 2, SSD1306_WHITE);
+    }
+    // A small + mark on the right shows the bot powered up after round 1.
+    if (roundNumber >= 2) {
+      display.drawFastHLine(OLED_WIDTH - 4, 8, 3, SSD1306_WHITE);
+      display.drawFastVLine(OLED_WIDTH - 3, 7, 3, SSD1306_WHITE);
     }
   }
   char text[12];
   snprintf(text, sizeof(text), "%02d", static_cast<int>(ceilf(timeLeft)));
   display.setCursor((OLED_WIDTH - 12) / 2, 0);
   display.print(text);
+  display.setCursor((OLED_WIDTH - 12) / 2, 57);
+  display.print("SP");
 }
 
 const char *resultText() {
@@ -1052,6 +1358,16 @@ void drawFight() {
 
   for (uint8_t side = 0; side < 2; ++side) {
     const Fighter &f = fighters[side];
+    if (f.act == Act::Uppercut && f.actTime >= 0.07f && f.actTime <= 0.28f) {
+      const int x = roundToInt(f.x + toward(side) * f.joints[HAND_F][0]);
+      const int y = roundToInt(FLOOR_Y - f.joints[HAND_F][1]);
+      display.drawCircle(x, y, 3, SSD1306_WHITE);
+    }
+    if (f.act == Act::Dash && f.actTime < 0.26f) {
+      const int y = roundToInt(FLOOR_Y) - 18;
+      display.drawFastHLine(roundToInt(f.x) - 10, y, 20, SSD1306_WHITE);
+      display.drawFastHLine(roundToInt(f.x) - 8, y + 3, 16, SSD1306_WHITE);
+    }
     if (f.act != Act::Special || f.struck) continue;
     // Sparks gather at the hands while the special builds up.
     const int x = roundToInt(f.x + toward(side) * f.joints[HAND_B][0]);
@@ -1065,9 +1381,16 @@ void drawFight() {
   if (blast.live) {
     const int x = roundToInt(blast.x);
     const int y = roundToInt(FLOOR_Y) - 19;
-    const int radius = 3 + static_cast<int>(frameCount & 1);
+    const int radius = (blast.mega ? 5 : 3) + static_cast<int>(frameCount & 1);
     display.fillCircle(x, y, radius, SSD1306_WHITE);
     display.drawCircle(x, y, radius + 2, SSD1306_WHITE);
+    if (blast.mega) display.drawCircle(x, y, radius + 4, SSD1306_WHITE);
+  }
+  if (stormFlash > 0) {
+    const int sx = roundToInt(stormX);
+    display.drawLine(sx, 10, sx - 3, 28, SSD1306_WHITE);
+    display.drawLine(sx - 3, 28, sx + 3, 38, SSD1306_WHITE);
+    display.drawLine(sx + 3, 38, sx, roundToInt(FLOOR_Y), SSD1306_WHITE);
   }
   if (spark.left > 0) {
     const int x = roundToInt(spark.x);
@@ -1085,12 +1408,17 @@ void drawFight() {
 
 void drawTitle() {
   printCentered("DOJO DUEL", 0, 2);
+  if (detectedButton2Pin >= 0) {
+    char b2buf[20];
+    snprintf(b2buf, sizeof(b2buf), "BTN 2 OK (D%d)", static_cast<int>(detectedButton2Pin));
+    printCentered(b2buf, 57);
+  }
   if (bestWins && (static_cast<int>(gameClock / 1.5f) & 1)) {
     char text[28];
     snprintf(text, sizeof(text), "BEST STREAK %u", static_cast<unsigned>(bestWins));
-    printCentered(text, 19);
+    printCentered(text, 16);
   } else if ((frameCount / 12) & 1) {
-    printCentered("PRESS TO START", 19);
+    printCentered("PRESS TO START", 16);
   }
   drawArena();
 }
@@ -1098,10 +1426,10 @@ void drawTitle() {
 void drawHelp() {
   printCentered("HOW TO PLAY", 0);
   display.drawFastHLine(31, 9, 66, SSD1306_WHITE);
-  printCentered("TAP = PUNCH", 12);
-  printCentered("TAP TAP = PUNCH+KICK", 22);
-  printCentered("HOLD = BLOCK", 32);
-  printCentered("FULL BAR+HOLD=SPECIAL", 42);
+  printCentered("LEFT TAP = PUNCH/KICK", 12);
+  printCentered("LEFT HOLD = BLOCK", 22);
+  printCentered("RIGHT BTN = SUPER PWR", 32);
+  printCentered("50%=DASH  100%=ULT!", 42);
   if ((frameCount / 12) & 1) printCentered("PRESS TO START", 55);
 }
 
@@ -1115,7 +1443,11 @@ void drawMatchEnd() {
     invitation = "PRESS TO GO ON";
   } else if (matchWinner == 0) {
     printCentered("YOU WIN!", 0, 2);
-    snprintf(line, sizeof(line), "NEXT: %s", rival(stage + 1).name);
+    if (unlockedAbility >= 0 && ((static_cast<int>(stateTime / 1.8f) & 1) == 0)) {
+      snprintf(line, sizeof(line), "+%s: %s", ABILITIES[unlockedAbility].name, ABILITIES[unlockedAbility].oledTip);
+    } else {
+      snprintf(line, sizeof(line), "NEXT: %s", rival(stage + 1).name);
+    }
     invitation = "PRESS TO FIGHT";
   } else {
     printCentered("GAME OVER", 0, 2);
@@ -1123,9 +1455,9 @@ void drawMatchEnd() {
              static_cast<unsigned>(bestWins));
     invitation = "PRESS TO GO ON";
   }
-  // The second line takes turns with the invitation to go on.
-  printCentered(stateTime > 1.2f && (static_cast<int>(stateTime / 1.2f) & 1) ? invitation : line, 19);
+  printCentered(line, 16);
   drawArena();
+  if (stateTime > 1.2f && ((frameCount / 12) & 1)) printCentered(invitation, 57);
 }
 
 void draw() {
@@ -1150,10 +1482,15 @@ void draw() {
 
 // Fixed facts about the game, sent once to the computer that draws it in colour.
 void describeGame(BigScreenLink::Message &out) {
-  out.printf(R"(,"keys":"asdwjkli","floor":%.0f,"health":%.0f,"charge":%.0f,"rounds":%u,"seconds":%.0f,"fires":%.2f)",
+  out.printf(R"(,"keys":"asdwqejkliu","floor":%.0f,"health":%.0f,"charge":%.0f,"rounds":%u,"seconds":%.0f,"fires":%.2f)",
              FLOOR_Y, MAX_HEALTH, FULL_CHARGE, static_cast<unsigned>(ROUNDS_TO_WIN), ROUND_SECONDS, SPECIAL_FIRES_AT);
   out.printf(R"(,"names":[)");
   for (size_t i = 0; i < countOf(RIVALS); ++i) out.printf("%s\"%s\"", i ? "," : "", RIVALS[i].name);
+  out.printf(R"(],"abilities":[)");
+  for (size_t i = 0; i < MAX_ABILITIES; ++i) {
+    out.printf(R"(%s["%s","%s","%s"])", i ? "," : "", ABILITIES[i].name, ABILITIES[i].shortName,
+               ABILITIES[i].screenTip);
+  }
   out.printf("]");
 }
 
@@ -1167,8 +1504,11 @@ void reportState() {
              static_cast<unsigned>(state), static_cast<unsigned long>(stateTime * 1000.0f),
              static_cast<unsigned>(roundNumber), timeLeft, static_cast<unsigned>(stage), twoPlayers ? 1U : 0U,
              static_cast<unsigned>(roundResult), static_cast<int>(roundWinner), static_cast<int>(matchWinner));
-  out.printf(R"(,"run":%u,"best":%u,"nb":%u,"bn":"%s")", static_cast<unsigned>(runWins),
-             static_cast<unsigned>(bestWins), newBest ? 1U : 0U, bannerText());
+  out.printf(R"(,"run":%u,"best":%u,"nb":%u,"ab":%u,"ua":%d,"b2":%d,"b2d":%u,"px":%.2f,"sf":%.2f,"sx":%.1f,"bn":"%s")",
+             static_cast<unsigned>(runWins), static_cast<unsigned>(bestWins), newBest ? 1U : 0U,
+             static_cast<unsigned>(playerAbilities), static_cast<int>(unlockedAbility),
+             static_cast<int>(detectedButton2Pin), button2Held ? 1U : 0U, phoenixFlash, stormFlash, stormX,
+             bannerText());
   for (uint8_t side = 0; side < 2; ++side) {
     const Fighter &f = fighters[side];
     out.printf(R"(,"%c":[%.1f,%.0f,%.0f,%u,%u,%.2f,%u,%u)", 'a' + side, f.x, f.health, f.charge,
@@ -1177,8 +1517,8 @@ void reportState() {
     for (uint8_t j = 0; j < JOINTS; ++j) out.printf(",%.1f,%.1f", f.joints[j][0], f.joints[j][1]);
     out.printf("]");
   }
-  out.printf(R"(,"bl":[%u,%.1f,%u,%.2f])", blast.live ? 1U : 0U, blast.x, static_cast<unsigned>(blast.owner),
-             blast.age);
+  out.printf(R"(,"bl":[%u,%.1f,%u,%.2f,%u])", blast.live ? 1U : 0U, blast.x, static_cast<unsigned>(blast.owner),
+             blast.age, blast.mega ? 1U : 0U);
   bigScreen.sendState();
 }
 
@@ -1245,6 +1585,15 @@ void handleDebugCommand(int command) {
     case 'E':
       ++stage;
       break;
+    case 'P':
+      for (uint8_t i = 0; i < MAX_ABILITIES; ++i) {
+        const uint8_t bit = static_cast<uint8_t>(1U << i);
+        if ((playerAbilities & bit) == 0) {
+          playerAbilities |= bit;
+          break;
+        }
+      }
+      break;
     case 'p':
       forced.punch = true;
       break;
@@ -1277,8 +1626,9 @@ void handleDebugCommand(int command) {
 // ---------------- Main ----------------
 
 void setup() {
-  bigScreen.begin("dojo-duel", 1, describeGame);
+  bigScreen.begin("dojo-duel", 3, describeGame);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
+  initButton2();
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcAttach(PIN_BUZZER, 2000, 10);
 #else
