@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Subway Dash - PC Mirror</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060d; overflow: hidden;
+    font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
+  #bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 2;
+    display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-radius: 12px;
+    background: rgba(0, 0, 0, 0.55); transition: opacity 0.4s; }
+  #bar.connected { opacity: 0.15; }
+  #bar.connected:hover { opacity: 1; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 6px 14px;
+    background: #ffb23e; color: #1b1020; cursor: pointer; }
+  #status::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    margin-right: 6px; background: #e04646; }
+  #status.ok::before { background: #3ee07a; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="connect">Connect ESP32</button>
+  <button id="full">Fullscreen</button>
+  <span id="status">Not connected</span>
+</div>
+<canvas id="view" width="1280" height="720"></canvas>
+<script>
+"use strict";
+
+// Must match the firmware (src/main.cpp).
+const BAUD = 460800;
+const FAR = 100, K = 20;
+const TRAIN_H = 34, BARRIER_H = 10;
+const TITLE = 0, PLAYING = 1, CRASHED = 2;
+const COIN_POINTS = 10;
+
+const cv = document.getElementById("view");
+const g = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+const VPX = W / 2, VPY = H * 0.34, BASE = H * 0.98;
+const LANE = W * 0.27, U = LANE / 40;
+const FOG = [170, 95, 110];
+
+const sc = d => K / (K + d);
+const sy = d => VPY + (BASE - VPY) * sc(d);
+const sx = (off, d) => VPX + off * LANE * sc(d);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const fogT = d => Math.pow(clamp(d / FAR, 0, 1), 1.6) * 0.75;
+const fc = (c, d, f = 1) => css(mix([c[0] * f, c[1] * f, c[2] * f], FOG, fogT(d)));
+
+function poly(pts, fill) {
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+}
+
+// ---------- Static background (sky, sun, skyline) ----------
+const bg = document.createElement("canvas");
+bg.width = W; bg.height = H;
+(function buildBackground() {
+  const b = bg.getContext("2d");
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  const sky = b.createLinearGradient(0, 0, 0, VPY);
+  sky.addColorStop(0, "#0b0d2a");
+  sky.addColorStop(0.55, "#3a2457");
+  sky.addColorStop(1, "#ff8a5c");
+  b.fillStyle = sky;
+  b.fillRect(0, 0, W, VPY + 2);
+
+  for (let i = 0; i < 140; i++) {
+    b.fillStyle = `rgba(255,255,255,${0.2 + rnd() * 0.6})`;
+    b.fillRect(rnd() * W, rnd() * VPY * 0.6, 1.5, 1.5);
+  }
+
+  const sun = b.createRadialGradient(VPX, VPY - 10, 10, VPX, VPY - 10, 220);
+  sun.addColorStop(0, "rgba(255,220,150,0.95)");
+  sun.addColorStop(0.3, "rgba(255,170,110,0.5)");
+  sun.addColorStop(1, "rgba(255,120,90,0)");
+  b.fillStyle = sun;
+  b.fillRect(0, 0, W, VPY + 2);
+  b.fillStyle = "#ffd59a";
+  b.beginPath(); b.arc(VPX, VPY - 12, 58, Math.PI, 0); b.fill();
+
+  const layer = (color, minH, maxH, minW, maxW, lit) => {
+    let x = -20;
+    while (x < W) {
+      const w = minW + rnd() * (maxW - minW), h = minH + rnd() * (maxH - minH);
+      b.fillStyle = color;
+      b.fillRect(x, VPY - h, w, h + 2);
+      for (let wy = VPY - h + 6; wy < VPY - 6; wy += 9) {
+        for (let wx = x + 4; wx < x + w - 6; wx += 8) {
+          if (rnd() < 0.22) { b.fillStyle = `rgba(255,210,120,${lit})`; b.fillRect(wx, wy, 3, 4); }
+        }
+      }
+      x += w + rnd() * 6;
+    }
+  };
+  layer("#2a1f45", 30, 120, 40, 90, 0.45);
+  layer("#171329", 15, 70, 30, 70, 0.8);
+
+  const ground = b.createLinearGradient(0, VPY, 0, H);
+  ground.addColorStop(0, "#6b4560");
+  ground.addColorStop(1, "#16121c");
+  b.fillStyle = ground;
+  b.fillRect(0, VPY, W, H - VPY);
+
+  const bed = b.createLinearGradient(0, VPY, 0, H);
+  bed.addColorStop(0, "#8a6670");
+  bed.addColorStop(1, "#3a3036");
+  b.fillStyle = bed;
+  b.beginPath();
+  b.moveTo(VPX - 1.6 * LANE * sc(-1.5), sy(-1.5));
+  b.lineTo(VPX + 1.6 * LANE * sc(-1.5), sy(-1.5));
+  b.lineTo(VPX, VPY);
+  b.closePath();
+  b.fill();
+})();
+
+// ---------- World drawing ----------
+function drawTrack(dist) {
+  const period = 5, thick = 1.2;
+  const first = -1.5 - (dist % period);
+  const ds = [];
+  for (let d = first; d < FAR + 40; d += period) ds.push(d);
+  for (let i = ds.length - 1; i >= 0; i--) {
+    const d = ds[i];
+    for (let off = -1; off <= 1; off++) {
+      poly([[sx(off - 0.46, d), sy(d)], [sx(off + 0.46, d), sy(d)],
+            [sx(off + 0.46, d + thick), sy(d + thick)], [sx(off - 0.46, d + thick), sy(d + thick)]],
+           fc([95, 62, 42], d));
+    }
+  }
+  const rail = g.createLinearGradient(0, VPY, 0, H);
+  rail.addColorStop(0, css(FOG));
+  rail.addColorStop(1, "#d8dbe6");
+  for (let off = -1; off <= 1; off++) {
+    for (const r of [-0.3, 0.3]) {
+      const w = 0.02;
+      poly([[sx(off + r - w, -1.5), sy(-1.5)], [sx(off + r + w, -1.5), sy(-1.5)],
+            [sx(off + r + w, 600), sy(600)], [sx(off + r - w, 600), sy(600)]], rail);
+    }
+  }
+  const fog = g.createLinearGradient(0, VPY - 30, 0, VPY + 80);
+  fog.addColorStop(0, css(FOG, 0));
+  fog.addColorStop(0.3, css(FOG, 0.6));
+  fog.addColorStop(1, css(FOG, 0));
+  g.fillStyle = fog;
+  g.fillRect(0, VPY - 30, W, 110);
+}
+
+const TRAIN_COLORS = [
+  { body: [40, 110, 200], stripe: [250, 210, 60] },
+  { body: [200, 50, 60], stripe: [240, 240, 240] },
+  { body: [230, 170, 40], stripe: [60, 60, 80] },
+];
+
+function drawTrain(o, time) {
+  const dF = Math.max(o.d, 0), dB = Math.max(o.d + o.len, dF + 0.1), mid = (dF + dB) / 2;
+  const off = o.lane - 1, hw = 0.42;
+  const P = (side, d, h) => [sx(off + side * hw, d), sy(d) - h * U * sc(d)];
+  const pal = TRAIN_COLORS[Math.round(o.len) % TRAIN_COLORS.length];
+
+  poly([P(-1, dF, TRAIN_H), P(1, dF, TRAIN_H), P(1, dB, TRAIN_H), P(-1, dB, TRAIN_H)], fc(pal.body, mid, 1.25));
+  if (off !== 0) {
+    const sd = off < 0 ? 1 : -1;
+    poly([P(sd, dF, 0), P(sd, dF, TRAIN_H), P(sd, dB, TRAIN_H), P(sd, dB, 0)], fc(pal.body, mid, 0.6));
+    poly([P(sd, dF, 10), P(sd, dF, 13), P(sd, dB, 13), P(sd, dB, 10)], fc(pal.stripe, mid, 0.7));
+    for (let wd = dF + 2; wd + 2.5 < dB; wd += 4.5) {
+      poly([P(sd, wd, 19), P(sd, wd, 27), P(sd, wd + 2.5, 27), P(sd, wd + 2.5, 19)], fc([25, 35, 60], wd));
+    }
+  }
+
+  const [x0, y0] = P(-1, dF, TRAIN_H), [x1, y1] = P(1, dF, 0);
+  const w = x1 - x0, h = y1 - y0;
+  const body = g.createLinearGradient(0, y0, 0, y1);
+  body.addColorStop(0, fc(pal.body, dF, 1.3));
+  body.addColorStop(1, fc(pal.body, dF, 0.8));
+  g.fillStyle = body;
+  g.beginPath(); g.roundRect(x0, y0, w, h, [w * 0.18, w * 0.18, 2, 2]); g.fill();
+
+  const glass = g.createLinearGradient(x0, y0, x1, y0 + h * 0.4);
+  glass.addColorStop(0, fc([60, 90, 140], dF));
+  glass.addColorStop(0.5, fc([140, 180, 220], dF));
+  glass.addColorStop(1, fc([30, 45, 80], dF));
+  g.fillStyle = glass;
+  g.beginPath(); g.roundRect(x0 + w * 0.12, y0 + h * 0.12, w * 0.76, h * 0.28, w * 0.05); g.fill();
+
+  g.fillStyle = fc(pal.stripe, dF);
+  g.fillRect(x0, y0 + h * 0.55, w, h * 0.08);
+  g.fillStyle = fc([30, 30, 35], dF);
+  g.fillRect(x0, y1 - h * 0.08, w, h * 0.08);
+
+  for (const hx of [x0 + w * 0.2, x1 - w * 0.2]) {
+    const hy = y0 + h * 0.75, r = w * 0.07;
+    const glow = g.createRadialGradient(hx, hy, 0, hx, hy, r * 4);
+    glow.addColorStop(0, `rgba(255,240,180,${0.6 * (1 - fogT(dF))})`);
+    glow.addColorStop(1, "rgba(255,240,180,0)");
+    g.fillStyle = glow;
+    g.fillRect(hx - r * 4, hy - r * 4, r * 8, r * 8);
+    g.fillStyle = fc([255, 245, 200], dF);
+    g.beginPath(); g.arc(hx, hy, r, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function drawBarrier(o, time) {
+  const d = Math.max(o.d, 0), s = sc(d), off = o.lane - 1;
+  const x0 = sx(off - 0.4, d), x1 = sx(off + 0.4, d), w = x1 - x0;
+  const yb = sy(d), h = BARRIER_H * U * s, yt = yb - h;
+
+  g.fillStyle = fc([70, 70, 80], d);
+  g.fillRect(x0 + w * 0.06, yt, w * 0.06, h);
+  g.fillRect(x1 - w * 0.12, yt, w * 0.06, h);
+
+  for (const [by, bh] of [[yt, h * 0.42], [yt + h * 0.55, h * 0.2]]) {
+    g.save();
+    g.beginPath(); g.roundRect(x0, by, w, bh, bh * 0.2); g.clip();
+    g.fillStyle = fc([245, 245, 245], d);
+    g.fillRect(x0, by, w, bh);
+    g.fillStyle = fc([220, 40, 50], d);
+    const sw = w * 0.1;
+    for (let x = x0 - bh; x < x1; x += sw * 2) {
+      poly([[x, by + bh], [x + sw, by + bh], [x + sw + bh, by], [x + bh, by]], fc([220, 40, 50], d));
+    }
+    g.restore();
+  }
+
+  const on = Math.floor(time / 300) % 2 === 0;
+  [[x0 + w * 0.09, on], [x1 - w * 0.09, !on]].forEach(([lx, lit]) => {
+    const r = Math.max(1.5, w * 0.04);
+    if (lit) {
+      const glow = g.createRadialGradient(lx, yt - r, 0, lx, yt - r, r * 5);
+      glow.addColorStop(0, "rgba(255,180,40,0.7)");
+      glow.addColorStop(1, "rgba(255,180,40,0)");
+      g.fillStyle = glow;
+      g.fillRect(lx - r * 5, yt - r * 6, r * 10, r * 10);
+    }
+    g.fillStyle = lit ? "#ffc23d" : fc([120, 80, 30], d);
+    g.beginPath(); g.arc(lx, yt - r, r, 0, Math.PI * 2); g.fill();
+  });
+}
+
+function coinShape(cx, cy, rx, r) {
+  const grad = g.createLinearGradient(cx - rx, cy - r, cx + rx, cy + r);
+  grad.addColorStop(0, "#fff1a8");
+  grad.addColorStop(0.5, "#ffc928");
+  grad.addColorStop(1, "#c98a0c");
+  g.fillStyle = grad;
+  g.beginPath(); g.ellipse(cx, cy, rx, r, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "#9c6400";
+  g.lineWidth = Math.max(1, r * 0.12);
+  g.stroke();
+  g.strokeStyle = "rgba(255,250,210,0.8)";
+  g.lineWidth = Math.max(0.5, r * 0.08);
+  g.beginPath(); g.ellipse(cx, cy, rx * 0.6, r * 0.6, 0, 0, Math.PI * 2); g.stroke();
+}
+
+function drawCoin(o, time) {
+  if (o.d < 0) return;
+  const s = sc(o.d), cx = sx(o.lane - 1, o.d), ground = sy(o.d);
+  const cy = ground - o.lift * U * s, r = 3.2 * U * s;
+  const rx = Math.max(r * 0.15, r * Math.abs(Math.cos(time * 0.004 + o.d * 0.15)));
+
+  g.fillStyle = "rgba(0,0,0,0.3)";
+  g.beginPath(); g.ellipse(cx, ground, r * 0.8, r * 0.25, 0, 0, Math.PI * 2); g.fill();
+  const glow = g.createRadialGradient(cx, cy, 0, cx, cy, r * 2.2);
+  glow.addColorStop(0, "rgba(255,220,80,0.45)");
+  glow.addColorStop(1, "rgba(255,220,80,0)");
+  g.fillStyle = glow;
+  g.fillRect(cx - r * 2.2, cy - r * 2.2, r * 4.4, r * 4.4);
+  coinShape(cx, cy, rx, r);
+}
+
+function drawPlayer(time, tilt, crashed) {
+  const u = U, x = VPX + view.px * LANE, lift = view.jump * u, feet = BASE - 6 - lift;
+  const shrink = Math.max(0.35, 1 - view.jump / 24);
+  g.fillStyle = "rgba(0,0,0,0.4)";
+  g.beginPath(); g.ellipse(x, BASE - 4, 4.5 * u * shrink, 1.1 * u * shrink, 0, 0, Math.PI * 2); g.fill();
+
+  g.save();
+  g.translate(x, feet);
+  g.rotate(crashed ? -0.5 : tilt);
+  const air = cur && cur.jumping;
+  const sw = air || crashed ? 0 : Math.sin(runPhase);
+  g.lineCap = "round";
+
+  for (const side of [-1, 1]) {
+    const footY = (air ? -2 * u : 0) - Math.max(0, side * sw) * 2.2 * u;
+    g.strokeStyle = "#2b3a6b";
+    g.lineWidth = 1.7 * u;
+    g.beginPath(); g.moveTo(side * 1.1 * u, -6 * u); g.lineTo(side * 1.3 * u, footY - 0.6 * u); g.stroke();
+    g.fillStyle = "#f4f4f4";
+    g.beginPath(); g.ellipse(side * 1.3 * u, footY, 1.1 * u, 0.7 * u, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#e23b3b";
+    g.fillRect(side * 1.3 * u - 1.1 * u, footY - 0.1 * u, 2.2 * u, 0.4 * u);
+  }
+
+  for (const side of [-1, 1]) {
+    const handY = -8 * u - side * sw * 1.4 * u - (air ? 3 * u : 0);
+    g.strokeStyle = "#1a8c84";
+    g.lineWidth = 1.3 * u;
+    g.beginPath(); g.moveTo(side * 2.4 * u, -11.6 * u); g.lineTo(side * 3.6 * u, handY); g.stroke();
+    g.fillStyle = "#f2c29b";
+    g.beginPath(); g.arc(side * 3.6 * u, handY, 0.65 * u, 0, Math.PI * 2); g.fill();
+  }
+
+  const hoodie = g.createLinearGradient(0, -12.5 * u, 0, -5.5 * u);
+  hoodie.addColorStop(0, "#2cc1b5");
+  hoodie.addColorStop(1, "#167a73");
+  g.fillStyle = hoodie;
+  g.beginPath(); g.roundRect(-2.7 * u, -12.5 * u, 5.4 * u, 7 * u, 1.4 * u); g.fill();
+  g.fillStyle = "#e4572e";
+  g.beginPath(); g.roundRect(-1.9 * u, -11.8 * u, 3.8 * u, 4.4 * u, 0.9 * u); g.fill();
+  g.fillStyle = "#b8401f";
+  g.fillRect(-1.3 * u, -9.6 * u, 2.6 * u, 0.5 * u);
+
+  g.fillStyle = "#f2c29b";
+  for (const side of [-1, 1]) { g.beginPath(); g.arc(side * 1.9 * u, -14.2 * u, 0.5 * u, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = "#3b2416";
+  g.beginPath(); g.arc(0, -14.4 * u, 2 * u, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#d62f3a";
+  g.beginPath(); g.arc(0, -14.6 * u, 2.05 * u, Math.PI, 0); g.fill();
+  g.fillStyle = "#a01f29";
+  g.fillRect(-1.2 * u, -14.9 * u, 2.4 * u, 0.8 * u);
+
+  if (crashed) {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 0.005 + i * 2.09;
+      g.fillStyle = "#ffe14d";
+      g.font = `${1.8 * u}px sans-serif`;
+      g.textAlign = "center";
+      g.fillText("\u2605", Math.cos(a) * 3 * u, -17.5 * u + Math.sin(a) * 0.8 * u);
+    }
+  }
+  g.restore();
+}
+
+// ---------- Effects ----------
+const parts = [], popups = [];
+let shake = 0, flash = 0, hudPulse = 0, runPhase = 0;
+
+function burst(x, y, color, n, spd) {
+  for (let i = 0; i < n; i++) {
+    parts.push({ x, y, vx: (Math.random() - 0.5) * spd, vy: -Math.random() * spd * 0.8,
+                 life: 1, decay: 1.4 + Math.random(), r: 2 + Math.random() * 4, color });
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= p.decay * dt;
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  for (let i = popups.length - 1; i >= 0; i--) {
+    popups[i].y -= 60 * dt; popups[i].life -= dt;
+    if (popups[i].life <= 0) popups.splice(i, 1);
+  }
+  shake = Math.max(0, shake - dt);
+  flash = Math.max(0, flash - dt * 3);
+  hudPulse = Math.max(0, hudPulse - dt * 3);
+}
+
+function drawEffects() {
+  for (const p of parts) {
+    g.globalAlpha = clamp(p.life, 0, 1);
+    g.fillStyle = p.color;
+    g.beginPath(); g.arc(p.x, p.y, p.r, 0, Math.PI * 2); g.fill();
+  }
+  g.textAlign = "center";
+  g.font = "bold 34px Segoe UI, sans-serif";
+  for (const t of popups) {
+    g.globalAlpha = clamp(t.life, 0, 1);
+    g.fillStyle = "#ffd23d";
+    g.strokeStyle = "#5a3500";
+    g.lineWidth = 5;
+    g.strokeText(t.text, t.x, t.y);
+    g.fillText(t.text, t.x, t.y);
+  }
+  g.globalAlpha = 1;
+}
+
+function drawSpeedLines(speed) {
+  const n = 6 + Math.floor(clamp((speed - 28) / 42, 0, 1) * 16);
+  g.strokeStyle = "rgba(255,255,255,0.13)";
+  g.lineWidth = 2;
+  for (let i = 0; i < n; i++) {
+    const a = Math.PI * (0.05 + Math.random() * 0.9);
+    const r0 = W * 0.3 + Math.random() * W * 0.25, r1 = r0 + 60 + Math.random() * 140;
+    g.beginPath();
+    g.moveTo(VPX + Math.cos(a) * r0, VPY + Math.sin(a) * r0 * 0.6);
+    g.lineTo(VPX + Math.cos(a) * r1, VPY + Math.sin(a) * r1 * 0.6);
+    g.stroke();
+  }
+}
+
+// ---------- HUD and overlays ----------
+function text(str, x, y, size, color, align = "left", weight = "bold") {
+  g.font = `${weight} ${size}px Segoe UI, sans-serif`;
+  g.textAlign = align;
+  g.lineWidth = Math.max(3, size * 0.12);
+  g.strokeStyle = "rgba(0,0,0,0.6)";
+  g.strokeText(str, x, y);
+  g.fillStyle = color;
+  g.fillText(str, x, y);
+}
+
+function drawHud() {
+  g.fillStyle = "rgba(10,8,25,0.55)";
+  g.beginPath(); g.roundRect(20, 18, 250, 118, 16); g.fill();
+  g.beginPath(); g.roundRect(W - 230, 18, 210, 72, 16); g.fill();
+  text("SCORE", 40, 48, 18, "#b9b3d9", "left", "600");
+  text(String(cur.score), 40, 88, 40 + hudPulse * 10, "#ffffff");
+  coinShape(52, 114, 12, 12);
+  text(String(cur.coins), 74, 124, 28, "#ffd23d");
+  text("BEST", W - 40, 48, 18, "#b9b3d9", "right", "600");
+  text(String(cur.best), W - 40, 80, 30, "#ffffff", "right");
+}
+
+function overlay(alpha) {
+  g.fillStyle = `rgba(5,4,15,${alpha})`;
+  g.fillRect(0, 0, W, H);
+}
+
+function drawTitle(time) {
+  overlay(0.45);
+  g.save();
+  g.font = "900 110px Segoe UI, sans-serif";
+  g.textAlign = "center";
+  const grad = g.createLinearGradient(0, 160, 0, 290);
+  grad.addColorStop(0, "#ffe36b");
+  grad.addColorStop(1, "#ff6a3d");
+  g.lineWidth = 14;
+  g.strokeStyle = "#2a0f3a";
+  g.strokeText("SUBWAY DASH", W / 2, 260);
+  g.fillStyle = grad;
+  g.fillText("SUBWAY DASH", W / 2, 260);
+  g.restore();
+  text("G4 \u25C0 left     G16 \u25B6 right     both = jump", W / 2, 360, 30, "#ffffff", "center", "600");
+  text("Collect coins for +10 each", W / 2, 410, 24, "#ffd23d", "center", "600");
+  if (Math.floor(time / 600) % 2 === 0) {
+    text("Press any button on the ESP32 to start", W / 2, 520, 34, "#9ff5ea", "center");
+  }
+}
+
+function drawCrash(time) {
+  overlay(0.5);
+  const x = W / 2 - 280, y = 150;
+  g.fillStyle = "rgba(20,10,35,0.85)";
+  g.beginPath(); g.roundRect(x, y, 560, 380, 26); g.fill();
+  g.strokeStyle = "#ff5a5a";
+  g.lineWidth = 4;
+  g.stroke();
+  text("CRASHED!", W / 2, y + 90, 72, "#ff5a5a", "center", "900");
+  text(`Score  ${cur.score}`, W / 2, y + 170, 40, "#ffffff", "center");
+  coinShape(W / 2 - 60, y + 222, 16, 16);
+  text(`${cur.coins}  (+${cur.coins * COIN_POINTS})`, W / 2 - 34, y + 236, 34, "#ffd23d", "left");
+  if (cur.newBest) {
+    text("NEW BEST!", W / 2, y + 296, 40, "#7dff9c", "center", "900");
+  } else {
+    text(`Best  ${cur.best}`, W / 2, y + 296, 30, "#b9b3d9", "center");
+  }
+  if (Math.floor(time / 600) % 2 === 0) text("Press a button to retry", W / 2, y + 352, 26, "#9ff5ea", "center");
+}
+
+function drawWaiting() {
+  overlay(0.55);
+  text("Waiting for the ESP32...", W / 2, H / 2 - 10, 44, "#ffffff", "center");
+  text(port ? "Connected - is Subway Dash running on the board?" : "Click \"Connect ESP32\" and pick its COM port",
+       W / 2, H / 2 + 40, 24, "#b9b3d9", "center", "600");
+}
+
+// ---------- Game state from serial ----------
+let cur = null, recvAt = 0, titleDist = 0;
+const view = { px: 0, jump: 0 };
+
+function parseLine(line) {
+  const t = line.trim().split(" ");
+  if (t[0] !== "S" || t.length < 12) return null;
+  const n = t.slice(1, 12).map(Number);
+  if (n.some(v => !Number.isFinite(v))) return null;
+  const st = { state: n[0], score: n[1], coins: n[2], best: n[3], newBest: n[4] === 1, lane: n[5],
+               px: n[6] / 100, jump: n[7] / 10, jumping: n[8] === 1, distance: n[9] / 10, speed: n[10] / 10,
+               objs: [] };
+  for (let i = 12; i < t.length; i++) {
+    const f = t[i].split(",");
+    if (f.length !== 5 || !"BTC".includes(f[0])) return null;
+    const v = f.slice(1).map(Number);
+    if (v.some(x => !Number.isFinite(x))) return null;
+    st.objs.push({ kind: f[0], lane: v[0], d: v[1] / 10, len: v[2] / 10, lift: v[3] / 10 });
+  }
+  return st;
+}
+
+function onState(st) {
+  if (cur) {
+    if (st.state === PLAYING && cur.state === PLAYING && st.coins > cur.coins) {
+      const x = VPX + st.px * LANE, y = BASE - (9 + st.jump) * U;
+      burst(x, y, "#ffd23d", 18, 520);
+      popups.push({ x, y: y - 40, text: `+${(st.coins - cur.coins) * COIN_POINTS}`, life: 0.9 });
+      hudPulse = 1;
+    }
+    if (cur.state === PLAYING && st.state === CRASHED) {
+      shake = 0.5; flash = 1;
+      burst(VPX + st.px * LANE, BASE - 10 * U, "#ff7a4d", 30, 800);
+    }
+    if (cur.state !== PLAYING && st.state === PLAYING) { parts.length = 0; popups.length = 0; }
+  } else {
+    view.px = st.px;
+  }
+  cur = st;
+  recvAt = performance.now();
+}
+
+function handleLine(line) {
+  const st = parseLine(line);
+  if (st) onState(st);
+  else if (line.trim()) console.log("[ESP32]", line.trim());
+}
+
+// ---------- Render loop ----------
+let lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  updateEffects(dt);
+
+  const live = cur && now - recvAt < 1500;
+  const playing = live && cur.state === PLAYING;
+  // Extrapolate between serial frames so motion stays smooth at the PC's refresh rate.
+  const adv = playing ? cur.speed * Math.min(now - recvAt, 70) / 1000 : 0;
+  if (live && cur.state === TITLE) titleDist += dt * 12;
+  const dist = !live ? titleDist : (cur.state === TITLE ? titleDist : cur.distance + adv);
+
+  if (live) {
+    view.px += (cur.px - view.px) * Math.min(1, dt * 20);
+    view.jump += (cur.jump - view.jump) * Math.min(1, dt * 30);
+    if (playing && !cur.jumping) runPhase += dt * (8 + cur.speed * 0.12);
+  }
+  const tilt = live ? clamp((cur.px - view.px) * 0.8, -0.3, 0.3) : 0;
+
+  g.save();
+  if (shake > 0) g.translate((Math.random() - 0.5) * 30 * shake, (Math.random() - 0.5) * 30 * shake);
+  g.drawImage(bg, 0, 0);
+  drawTrack(dist);
+
+  if (live) {
+    const objs = cur.objs.map(o => ({ ...o, d: o.d - adv })).sort((a, b) => b.d - a.d);
+    for (const o of objs) {
+      g.globalAlpha = clamp((FAR + 14 - o.d) / 14, 0, 1);
+      if (o.kind === "T") drawTrain(o, now);
+      else if (o.kind === "B") drawBarrier(o, now);
+      else drawCoin(o, now);
+    }
+    g.globalAlpha = 1;
+    if (cur.state !== TITLE) drawPlayer(now, tilt, cur.state === CRASHED);
+    if (playing) drawSpeedLines(cur.speed);
+    drawEffects();
+  }
+  g.restore();
+
+  if (!live) drawWaiting();
+  else if (cur.state === TITLE) drawTitle(now);
+  else {
+    drawHud();
+    if (cur.state === CRASHED) drawCrash(now);
+  }
+  if (flash > 0) { g.fillStyle = `rgba(255,255,255,${flash * 0.8})`; g.fillRect(0, 0, W, H); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- Web Serial ----------
+let port = null;
+const bar = document.getElementById("bar");
+const statusEl = document.getElementById("status");
+
+function setStatus(msg, ok) {
+  statusEl.textContent = msg;
+  statusEl.classList.toggle("ok", !!ok);
+  bar.classList.toggle("connected", !!ok);
+}
+
+async function openPort(p) {
+  if (port) return;
+  try {
+    await p.open({ baudRate: BAUD, bufferSize: 65536 });
+  } catch (e) {
+    setStatus(`Cannot open port (close PlatformIO monitor/upload): ${e.message}`);
+    return;
+  }
+  port = p;
+  setStatus("Connected", true);
+  readLoop(p);
+}
+
+async function readLoop(p) {
+  const decoder = new TextDecoderStream();
+  const piped = p.readable.pipeTo(decoder.writable).catch(() => {});
+  const reader = decoder.readable.getReader();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        handleLine(buf.slice(0, i));
+        buf = buf.slice(i + 1);
+      }
+      if (buf.length > 16384) buf = "";
+    }
+  } catch (e) {
+    console.warn("Serial read ended:", e);
+  } finally {
+    reader.releaseLock();
+  }
+  await piped;
+  try { await p.close(); } catch (e) { /* already closed */ }
+  port = null;
+  setStatus("Disconnected");
+}
+
+if (!("serial" in navigator)) {
+  setStatus("Web Serial not supported - open this page in Chrome or Edge");
+  document.getElementById("connect").disabled = true;
+} else {
+  document.getElementById("connect").addEventListener("click", async () => {
+    try { await openPort(await navigator.serial.requestPort()); } catch (e) { /* picker cancelled */ }
+  });
+  navigator.serial.addEventListener("connect", e => openPort(e.target));
+  navigator.serial.getPorts().then(ports => { if (ports.length === 1) openPort(ports[0]); });
+}
+
+document.getElementById("full").addEventListener("click", () => document.documentElement.requestFullscreen());
+cv.addEventListener("dblclick", () => document.documentElement.requestFullscreen());
+</script>
+</body>
+</html>
