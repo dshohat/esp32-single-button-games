@@ -8,8 +8,9 @@
 
 #include "big_screen.h"
 
-// TURBO KART: a one-button kart race seen from behind the kart.
-// Each press changes lane. Three laps against five rivals; the best time is saved.
+// TURBO KART: a one-button (or two-button) kart race seen from behind the kart.
+// Button 1 changes lane; Button 2 triggers a saved power-up. Three laps against
+// nine rivals; the best time is saved.
 
 static constexpr uint8_t PIN_BUTTON = 4;
 static constexpr uint8_t PIN_BUZZER = 23;
@@ -49,7 +50,7 @@ static constexpr float CRUISE = 2.2f;
 static constexpr float TURBO_SPEED = CRUISE * 1.6f;
 static constexpr float PAD_SPEED = CRUISE * 1.4f;
 static constexpr float SPIN_SPEED = CRUISE * 0.25f;
-static constexpr float TURBO_SECONDS = 2.2f;
+static constexpr float TURBO_SECONDS = 2.4f;
 static constexpr float PAD_SECONDS = 1.0f;
 
 static constexpr uint8_t LANE_LEFT = 0;
@@ -88,22 +89,26 @@ struct TrackItem {
   Item item;
   uint8_t fromLap;
 };
-// Cones that appear on lap 3 sit just behind an earlier cone, so they punish a
-// badly timed lane change without demanding a faster one.
+// 32 track items (fills all 32 bits of usedItems[lap]). Extra cones and oil
+// slicks appear on later laps, always leaving a clear path through every chicane.
 static constexpr TrackItem TRACK[] = {
-    {5.0f, LANE_RIGHT, Item::Box, 1},   {9.0f, LANE_RIGHT, Item::Cone, 1},  {12.5f, LANE_LEFT, Item::Pad, 1},
-    {16.0f, LANE_LEFT, Item::Cone, 1},  {16.9f, LANE_LEFT, Item::Cone, 3},  {19.5f, LANE_RIGHT, Item::Oil, 2},
-    {23.0f, LANE_LEFT, Item::Box, 1},   {26.5f, LANE_LEFT, Item::Cone, 2},  {27.4f, LANE_LEFT, Item::Cone, 3},
-    {30.0f, LANE_RIGHT, Item::Cone, 1}, {31.0f, LANE_RIGHT, Item::Cone, 3}, {33.0f, LANE_LEFT, Item::Pad, 1},
-    {37.0f, LANE_LEFT, Item::Oil, 1},   {40.5f, LANE_RIGHT, Item::Box, 2},  {44.0f, LANE_RIGHT, Item::Cone, 1},
-    {44.9f, LANE_RIGHT, Item::Cone, 3}, {47.5f, LANE_LEFT, Item::Cone, 2},  {48.4f, LANE_LEFT, Item::Cone, 3},
-    {51.0f, LANE_RIGHT, Item::Pad, 1},  {55.0f, LANE_RIGHT, Item::Oil, 1},  {59.0f, LANE_LEFT, Item::Box, 1},
-    {62.5f, LANE_LEFT, Item::Cone, 2},  {63.4f, LANE_LEFT, Item::Cone, 3},
+    {3.5f, LANE_RIGHT, Item::Box, 1},   {6.5f, LANE_RIGHT, Item::Cone, 1},  {9.0f, LANE_LEFT, Item::Oil, 1},
+    {11.5f, LANE_RIGHT, Item::Cone, 1}, {12.3f, LANE_RIGHT, Item::Cone, 3}, {14.2f, LANE_LEFT, Item::Pad, 1},
+    {16.8f, LANE_LEFT, Item::Cone, 1},  {17.6f, LANE_LEFT, Item::Cone, 2},  {19.8f, LANE_RIGHT, Item::Oil, 1},
+    {22.4f, LANE_LEFT, Item::Box, 1},   {24.8f, LANE_RIGHT, Item::Cone, 1}, {27.2f, LANE_LEFT, Item::Cone, 1},
+    {28.0f, LANE_LEFT, Item::Cone, 3},  {30.4f, LANE_RIGHT, Item::Oil, 1},  {32.8f, LANE_LEFT, Item::Pad, 1},
+    {35.4f, LANE_RIGHT, Item::Cone, 1}, {36.2f, LANE_RIGHT, Item::Cone, 2}, {38.6f, LANE_LEFT, Item::Oil, 1},
+    {41.0f, LANE_RIGHT, Item::Box, 1},  {43.6f, LANE_LEFT, Item::Cone, 1},  {44.4f, LANE_LEFT, Item::Cone, 3},
+    {46.6f, LANE_RIGHT, Item::Cone, 1}, {47.4f, LANE_RIGHT, Item::Cone, 3}, {49.4f, LANE_LEFT, Item::Oil, 2},
+    {51.6f, LANE_RIGHT, Item::Pad, 1},  {54.0f, LANE_LEFT, Item::Cone, 1},  {54.8f, LANE_LEFT, Item::Cone, 2},
+    {57.0f, LANE_RIGHT, Item::Oil, 1},  {59.2f, LANE_LEFT, Item::Box, 1},   {61.4f, LANE_RIGHT, Item::Cone, 1},
+    {62.2f, LANE_RIGHT, Item::Cone, 3}, {64.2f, LANE_LEFT, Item::Oil, 2},
 };
+static_assert(countOf(TRACK) <= 32, "usedItems bitmask holds at most 32 track items");
 
-static constexpr uint8_t RIVAL_COUNT = 5;
-static constexpr float RIVAL_CRUISE[RIVAL_COUNT] = {1.66f, 1.74f, 1.82f, 1.90f, 1.96f};
-static constexpr float RIVAL_HEAD_START[RIVAL_COUNT] = {2.5f, 6.0f, 15.0f, 26.0f, 36.0f};
+static constexpr uint8_t RIVAL_COUNT = 9;
+static constexpr float RIVAL_CRUISE[RIVAL_COUNT] = {1.92f, 1.96f, 2.00f, 2.03f, 2.06f, 2.09f, 2.11f, 2.13f, 2.15f};
+static constexpr float RIVAL_HEAD_START[RIVAL_COUNT] = {1.8f, 4.0f, 6.8f, 10.0f, 13.5f, 17.0f, 20.5f, 23.5f, 26.5f};
 
 // ---------------- Sprites ----------------
 
@@ -266,10 +271,19 @@ void updateSound() {
   setTone(soundIndex < soundLength ? sound[soundIndex].frequency : 0);
 }
 
-// ---------------- Button ----------------
+// ---------------- Buttons ----------------
 
 bool buttonDown = false;
 bool pressEvent = false;
+
+// Free GPIO pins with internal pull-ups that Button 2 (wired to GND) may use.
+static constexpr uint8_t BUTTON2_PINS[] = {2, 5, 12, 13, 14, 15, 16, 17, 18, 19, 25, 26, 27, 32, 33};
+bool button2Active[countOf(BUTTON2_PINS)] = {};
+bool button2Down[countOf(BUTTON2_PINS)] = {};
+uint32_t button2EdgeAt[countOf(BUTTON2_PINS)] = {};
+int8_t detectedButton2Pin = -1;
+bool powerButtonDown = false;
+bool powerPressEvent = false;
 
 // Reports a press on its first edge, then ignores contact bounce for 25 ms.
 void readButton() {
@@ -279,6 +293,41 @@ void readButton() {
   buttonDown = down;
   edgeAt = millis();
   if (down) pressEvent = true;
+}
+
+void initPowerButton() {
+  for (size_t i = 0; i < countOf(BUTTON2_PINS); ++i) pinMode(BUTTON2_PINS[i], INPUT_PULLUP);
+  delay(10);
+  for (size_t i = 0; i < countOf(BUTTON2_PINS); ++i) {
+    bool steadyHigh = true;
+    for (int sample = 0; sample < 5; ++sample) {
+      if (digitalRead(BUTTON2_PINS[i]) != HIGH) steadyHigh = false;
+      delay(1);
+    }
+    button2Active[i] = steadyHigh;
+  }
+}
+
+void readPowerButton() {
+  const uint32_t now = millis();
+  bool anyDown = false;
+  for (size_t i = 0; i < countOf(BUTTON2_PINS); ++i) {
+    if (!button2Active[i]) continue;
+    const bool down = digitalRead(BUTTON2_PINS[i]) == LOW;
+    if (down != button2Down[i] && now - button2EdgeAt[i] >= 25) {
+      button2Down[i] = down;
+      button2EdgeAt[i] = now;
+      if (down) {
+        if (detectedButton2Pin != static_cast<int8_t>(BUTTON2_PINS[i])) {
+          detectedButton2Pin = static_cast<int8_t>(BUTTON2_PINS[i]);
+          Serial.printf("Button 2 detected on GPIO %d\n", static_cast<int>(detectedButton2Pin));
+        }
+        powerPressEvent = true;
+      }
+    }
+    if (button2Down[i]) anyDown = true;
+  }
+  powerButtonDown = anyDown;
 }
 
 // Shows the game in colour on a computer and takes button presses from it.
@@ -291,12 +340,15 @@ State state = State::Title;
 uint32_t stateStartedAt = 0;
 uint32_t frameCount = 0;
 
+enum class Power : uint8_t { None, Turbo, Shield };
+
 struct Rival {
   float dist;
   float cruise;
   float speed;
   float laneX;
   float stunnedFor;
+  float steerCooldown;
   uint8_t lane;
 };
 Rival rivals[RIVAL_COUNT];
@@ -312,6 +364,7 @@ float lockedFor = 0;
 float safeFor = 0;
 float bumpQuietFor = 0;
 bool shield = false;
+Power heldPower = Power::None;
 uint8_t lapIndex = 0;
 uint8_t place = RIVAL_COUNT + 1;
 float raceSeconds = 0;
@@ -331,7 +384,7 @@ int16_t rowCenter[OLED_HEIGHT];
 uint8_t hills[OLED_WIDTH];
 float kartZ = 1.0f;
 
-static const char *const ORDINAL[] = {"1st", "2nd", "3rd", "4th", "5th", "6th"};
+static const char *const ORDINAL[] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th"};
 
 float curveAt(float at) {
   at = fmodf(at, LAP_LENGTH);
@@ -380,6 +433,7 @@ void resetRun() {
   laneX = -0.5f;
   turboFor = padFor = spinFor = lockedFor = safeFor = bumpQuietFor = bannerFor = 0;
   shield = false;
+  heldPower = Power::None;
   lapIndex = 0;
   raceSeconds = 0;
   newBest = false;
@@ -392,6 +446,7 @@ void resetRun() {
     rival.lane = (i & 1) ? LANE_LEFT : LANE_RIGHT;
     rival.laneX = rival.lane == LANE_LEFT ? -0.5f : 0.5f;
     rival.stunnedFor = 0;
+    rival.steerCooldown = 0.8f + 0.25f * (i % 4);
   }
   place = currentPlace();
 }
@@ -439,18 +494,39 @@ void slideOnOil() {
   play(SFX_OIL);
 }
 
+void activateHeldPower() {
+  if (heldPower == Power::Turbo) {
+    heldPower = Power::None;
+    turboFor = TURBO_SECONDS;
+    spinFor = 0;
+    lockedFor = 0;
+    showBanner("TURBO!", 1.0f);
+    play(SFX_TURBO);
+  } else if (heldPower == Power::Shield) {
+    heldPower = Power::None;
+    shield = true;
+    showBanner("SHIELD!", 1.0f);
+    play(SFX_SHIELD);
+  }
+}
+
 void touchItem(const TrackItem &item, uint32_t &used, uint32_t bit) {
   switch (item.item) {
     case Item::Box:
       used |= bit;
-      if (shield || esp_random() % 100 < 60) {
-        turboFor = TURBO_SECONDS;
-        showBanner("TURBO!", 1.0f);
-        play(SFX_TURBO);
+      if (heldPower != Power::None) {
+        // Already holding a power: keep it and award a quick boost so the box is never wasted.
+        padFor = fmaxf(padFor, 0.7f);
+        showBanner("BOOST!", 0.7f);
+        play(SFX_PAD);
+      } else if (shield || esp_random() % 100 < 65) {
+        heldPower = Power::Turbo;
+        showBanner("GOT TURBO!", 1.0f);
+        play(SFX_GAIN);
       } else {
-        shield = true;
-        showBanner("SHIELD!", 1.0f);
-        play(SFX_SHIELD);
+        heldPower = Power::Shield;
+        showBanner("GOT SHIELD!", 1.0f);
+        play(SFX_GAIN);
       }
       break;
     case Item::Pad:
@@ -496,21 +572,66 @@ void checkItems() {
       const float ahead = itemAhead(lapNumber, i);
       // Pickups are easier to touch than hazards.
       if (ahead < (pickup ? -0.2f : -0.12f) || ahead > (pickup ? 0.4f : 0.3f)) continue;
-      touchItem(TRACK[i], usedItems[lapNumber], 1UL << i);
+      touchItem(TRACK[i], usedItems[lapNumber], uint32_t{1} << i);
     }
   }
 }
 
+bool rivalHazardAhead(const Rival &r, uint8_t checkLane) {
+  if (r.dist < 0) return false;
+  const uint8_t rLap = static_cast<uint8_t>(r.dist / LAP_LENGTH);
+  for (uint8_t lapNumber = rLap; lapNumber <= rLap + 1 && lapNumber < LAPS; ++lapNumber) {
+    for (size_t i = 0; i < countOf(TRACK); ++i) {
+      if (!itemLive(lapNumber, i) || TRACK[i].lane != checkLane) continue;
+      if (TRACK[i].item != Item::Cone && TRACK[i].item != Item::Oil) continue;
+      const float ahead = lapNumber * LAP_LENGTH + TRACK[i].at - r.dist;
+      if (ahead > 0.2f && ahead < 2.2f) return true;
+    }
+  }
+  return false;
+}
+
 void updateRivals(float dt) {
-  for (Rival &rival : rivals) {
+  for (uint8_t i = 0; i < RIVAL_COUNT; ++i) {
+    Rival &rival = rivals[i];
     rival.stunnedFor = fmaxf(0, rival.stunnedFor - dt);
-    const float target = rival.stunnedFor > 0 ? rival.cruise * 0.45f : rival.cruise;
-    rival.speed = approach(rival.speed, target, (rival.speed < target ? 1.8f : 3.0f) * dt);
+    rival.steerCooldown = fmaxf(0, rival.steerCooldown - dt);
+    const uint8_t rLap = rival.dist < 0 ? 0 : std::min<uint8_t>(static_cast<uint8_t>(rival.dist / LAP_LENGTH), LAPS - 1);
+    const float pace = rival.cruise * (1.0f + 0.02f * rLap);
+    const float target = rival.stunnedFor > 0 ? pace * 0.45f : pace;
+    rival.speed = approach(rival.speed, target, (rival.speed < target ? 2.0f : 3.0f) * dt);
     rival.dist += rival.speed * dt;
-    // A rival catching the kart from behind pulls out to pass instead of ramming it.
+
     const float ahead = rival.dist - dist;
-    if (ahead < -0.4f && ahead > -2.5f && rival.lane == lane && rival.speed > speed) rival.lane ^= 1;
-    rival.laneX = approach(rival.laneX, rival.lane == LANE_LEFT ? -0.5f : 0.5f, 3.0f * dt);
+    const uint8_t other = rival.lane ^ 1;
+    // A rival catching the kart from behind pulls out to pass instead of ramming it.
+    if (ahead < -0.4f && ahead > -2.5f && rival.lane == lane && rival.speed > speed) {
+      rival.lane = other;
+      rival.steerCooldown = 1.0f;
+    } else if (rival.steerCooldown <= 0 && rival.stunnedFor <= 0) {
+      if (rivalHazardAhead(rival, rival.lane) && !rivalHazardAhead(rival, other)) {
+        // Rivals actively dodge cones and oil slicks.
+        rival.lane = other;
+        rival.steerCooldown = 1.1f;
+      } else if (i >= 4 && ahead > 1.5f && ahead < 3.8f && speed > rival.speed && rival.lane != lane &&
+                 !rivalHazardAhead(rival, lane)) {
+        // Faster lead-pack rivals defend their line when you try to overtake.
+        if (esp_random() % 100 < 55) rival.lane = lane;
+        rival.steerCooldown = 2.5f;
+      } else {
+        // Pull around a slower rival directly ahead.
+        for (uint8_t j = 0; j < RIVAL_COUNT; ++j) {
+          if (j == i || rivals[j].lane != rival.lane) continue;
+          const float gap = rivals[j].dist - rival.dist;
+          if (gap > 0.1f && gap < 1.3f && rival.speed > rivals[j].speed && !rivalHazardAhead(rival, other)) {
+            rival.lane = other;
+            rival.steerCooldown = 1.2f;
+            break;
+          }
+        }
+      }
+    }
+    rival.laneX = approach(rival.laneX, rival.lane == LANE_LEFT ? -0.5f : 0.5f, 3.6f * dt);
   }
 }
 
@@ -558,6 +679,10 @@ void updateRace(float dt) {
   bumpQuietFor = fmaxf(0, bumpQuietFor - dt);
   bannerFor = fmaxf(0, bannerFor - dt);
 
+  if (powerPressEvent) {
+    powerPressEvent = false;
+    activateHeldPower();
+  }
   if (pressEvent && lockedFor <= 0) {
     play(SFX_LANE);
     moveOver();
@@ -745,7 +870,7 @@ void drawSeen(const Seen &seen) {
 }
 
 void drawTraffic() {
-  Seen seen[16];
+  Seen seen[28];
   uint8_t count = 0;
   auto add = [&](float ahead, float lateral, uint8_t kind, bool stunned) {
     if (ahead < -0.05f || ahead > VIEW_AHEAD || count >= countOf(seen)) return;
@@ -801,8 +926,19 @@ void drawHud() {
     formatTime(text, sizeof(text), static_cast<uint32_t>(raceSeconds * 1000.0f), false);
     printCentered(text, 0);
   }
-  display.setCursor(OLED_WIDTH - 18, 0);
-  display.print(ORDINAL[place - 1]);
+  const char *pos = ORDINAL[place - 1];
+  display.setCursor(OLED_WIDTH - static_cast<int>(strlen(pos)) * 6, 0);
+  display.print(pos);
+
+  // Saved power slot under the lap counter: press Button 2 to use.
+  if (heldPower != Power::None) {
+    const char *tag = heldPower == Power::Turbo ? "B2:TURBO" : "B2:SHLD";
+    const int w = static_cast<int>(strlen(tag)) * 6 + 4;
+    display.fillRect(0, 9, w, 10, SSD1306_BLACK);
+    if ((frameCount / 6) & 1) display.drawRect(0, 9, w, 10, SSD1306_WHITE);
+    display.setCursor(2, 10);
+    display.print(tag);
+  }
 }
 
 void drawScene(bool traffic) {
@@ -832,10 +968,10 @@ void drawTitle() {
 void drawHelp() {
   printCentered("HOW TO PLAY", 0);
   display.drawFastHLine(31, 9, 66, SSD1306_WHITE);
-  printCentered("PRESS = CHANGE LANE", 13);
-  printCentered("DODGE CONES AND OIL", 23);
-  printCentered("BLINKING = BOOSTS", 33);
-  printCentered("PASS RIVALS, 3 LAPS", 43);
+  printCentered("BTN 1 = CHANGE LANE", 13);
+  printCentered("BTN 2 = USE POWER", 23);
+  printCentered("DODGE CONES AND OIL", 33);
+  printCentered("PASS 9 RIVALS, 3 LAPS", 43);
   if ((frameCount / 12) & 1) printCentered("PRESS TO START", 55);
 }
 
@@ -843,9 +979,10 @@ void drawResult(uint32_t inState) {
   char time[12];
   char text[24];
   printCentered("RACE FINISHED", 0);
+  const char *pos = ORDINAL[place - 1];
   display.setTextSize(3);
-  display.setCursor(37, 10);
-  display.print(ORDINAL[place - 1]);
+  display.setCursor((OLED_WIDTH - static_cast<int>(strlen(pos)) * 18) / 2, 10);
+  display.print(pos);
   display.setTextSize(1);
 
   formatTime(time, sizeof(time), finishMs, true);
@@ -865,7 +1002,7 @@ void drawResult(uint32_t inState) {
 
 // Fixed facts about the game, sent once to the computer that draws it in colour.
 void describeGame(BigScreenLink::Message &out) {
-  out.printf(R"(,"steer":1,"length":%.1f,"laps":%u,"turbo":%.2f)", LAP_LENGTH, static_cast<unsigned>(LAPS),
+  out.printf(R"(,"steer":1,"keys":"we","length":%.1f,"laps":%u,"turbo":%.2f)", LAP_LENGTH, static_cast<unsigned>(LAPS),
              TURBO_SECONDS);
   out.printf(R"(,"view":{"horizon":%d,"rows":%d,"kartRow":%d,"half":%.1f,"power":%.3f,"far":%.1f,"ahead":%.1f)",
              HORIZON, ROAD_ROWS, KART_ROW, ROAD_HALF_PX, DEPTH_POWER, FAR_Z, VIEW_AHEAD);
@@ -887,8 +1024,10 @@ void reportState() {
   BigScreenLink::Message &out = bigScreen.state();
   out.printf(R"(,"st":%u,"in":%lu,"d":%.3f,"v":%.3f,"x":%.3f,"ln":%u)", static_cast<unsigned>(state),
              static_cast<unsigned long>(millis() - stateStartedAt), dist, speed, laneX, static_cast<unsigned>(lane));
-  out.printf(R"(,"tb":%.2f,"pd":%.2f,"sp":%.2f,"sf":%.2f,"sh":%u,"hl":%.1f)", turboFor, padFor, spinFor, safeFor,
-             shield ? 1U : 0U, hillOffset);
+  const bool b2Held = powerButtonDown || bigScreen.keyHeld('w') || bigScreen.keyHeld('e');
+  out.printf(R"(,"tb":%.2f,"pd":%.2f,"sp":%.2f,"sf":%.2f,"sh":%u,"pw":%u,"b2":%d,"b2d":%u,"hl":%.1f)", turboFor, padFor,
+             spinFor, safeFor, shield ? 1U : 0U, static_cast<unsigned>(heldPower),
+             static_cast<int>(detectedButton2Pin), b2Held ? 1U : 0U, hillOffset);
   out.printf(R"(,"lap":%u,"pl":%u,"rt":%.2f,"fin":%lu,"best":%lu,"nb":%u,"bn":"%s","bf":%.2f,"u":[)",
              static_cast<unsigned>(lapIndex), static_cast<unsigned>(place), raceSeconds,
              static_cast<unsigned long>(finishMs), static_cast<unsigned long>(bestMs), newBest ? 1U : 0U, banner,
@@ -986,8 +1125,9 @@ void handleDebugCommand(int command) {
 // ---------------- Main ----------------
 
 void setup() {
-  bigScreen.begin("turbo-kart", 1, describeGame);
+  bigScreen.begin("turbo-kart", 3, describeGame);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
+  initPowerButton();
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcAttach(PIN_BUZZER, 2000, 10);
 #else
@@ -1027,14 +1167,18 @@ void loop() {
   static uint32_t lastFrameAt = 0;
   updateSound();
   readButton();
+  readPowerButton();
 #ifdef KART_DEBUG_HOOKS
   bigScreen.poll(handleDebugCommand);
 #else
   bigScreen.poll();
 #endif
   if (bigScreen.takePress()) pressEvent = true;
-  // On the computer the left and right keys pick a lane during a race, and are
-  // one more button the rest of the time.
+  while (const char key = bigScreen.takeKey()) {
+    if (key == 'w' || key == 'e') powerPressEvent = true;
+  }
+  // On the computer the left and right keys pick a lane during a race, and act
+  // as button 1 outside a race.
   const int steered = bigScreen.takeSteer();
   if (steered != 0 && (state != State::Race || (steered > 0) == (lane == LANE_LEFT))) pressEvent = true;
 
@@ -1114,6 +1258,7 @@ void loop() {
       break;
   }
   pressEvent = false;
+  powerPressEvent = false;
   // Sent before the kit's own screen is refreshed, which takes most of a frame.
   reportState();
   bigScreen.sendPixels(display.getBuffer(), OLED_WIDTH * OLED_HEIGHT / 8);
