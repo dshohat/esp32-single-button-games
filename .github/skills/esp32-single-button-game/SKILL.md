@@ -1,6 +1,6 @@
 ---
 name: esp32-single-button-game
-description: "Create, build, troubleshoot, and upload Arduino C++ games for the ESP32 single-button kit using PlatformIO in VS Code. Use when a volunteer asks to make a game, test kit wiring, connect to the ESP32, flash firmware, or debug the OLED, button, buzzer, serial port, or upload."
+description: "Create, build, troubleshoot, and upload Arduino C++ games for the ESP32 single-button kit using PlatformIO in VS Code. Use when a volunteer asks to make a game, test kit wiring, connect to the ESP32, flash firmware, add the spare buttons or LEDs, or debug the OLED, button, buzzer, serial port, or upload."
 ---
 
 # ESP32 Single-Button Game Workflow
@@ -14,6 +14,26 @@ Use this skill for the ESP32 single-button kit in this repository. The kit's fac
 - Button: GPIO4 to GND, configured `INPUT_PULLUP` (pressed reads LOW).
 - Passive buzzer: positive to GPIO23, negative to GND; use PWM/tone, not a constant HIGH as the only sound test.
 - The kit booklet is authoritative for physical placement and polarity. Disconnect USB before changing wiring.
+
+## Optional extra parts
+
+The kit comes with spare parts that the booklet does not cover: two more push buttons, a red LED, a blue LED, and a few jumper wires. They are not connected when the volunteer arrives. A game that needs them cannot be played on a kit without them, so design for the single button by default and use the spare parts only when the volunteer asks for more buttons or lights, or agrees to wire them.
+
+Use these pins, so that a game runs on every kit wired the same way:
+
+| Part | Connection |
+| --- | --- |
+| Button 2 | GPIO16 to GND, `INPUT_PULLUP` (pressed reads LOW) |
+| Button 3 | GPIO17 to GND, `INPUT_PULLUP` (pressed reads LOW) |
+| Red LED | long leg to GPIO26, short leg to GND; HIGH turns it on |
+| Blue LED | long leg to GPIO25, short leg to GND; HIGH turns it on |
+
+- GPIO16 and GPIO17 sit next to GPIO4 on the board. Some boards print them as `RX2` (GPIO16) and `TX2` (GPIO17); tell the volunteer both names.
+- The kit has no resistors. The LEDs are wired directly between the pin and GND, which is the accepted practice for this kit; do not ask the volunteer to find resistors.
+- If a game needs more pins, 13, 14, 18, 19, 27, 32, and 33 are free. Avoid 0, 2, 5, 12, and 15 (they affect start-up), 1 and 3 (USB serial), and 6-11 (flash). Pins 34-39 are input only and have no pull-up.
+- Give the wiring one wire at a time, with USB unplugged, and name the pin label printed on the board. Firmware cannot sense whether an LED lights, so ask the volunteer to confirm it.
+- In the game's README, state that it needs extra parts and list each part with its pin, so someone else can wire their kit to play it.
+- Existing games on `community-games`: the two-button games read the second button on GPIO16; `dojo-duel`, `rail-rush`, and `turbo-kart` scan a list of pins and accept a second button on any of them; `whack-a-mole` predates this table and uses GPIO18 and GPIO19 for its side buttons with LEDs on GPIO25 and GPIO26. When changing an existing game, keep its pins unless the volunteer wants to rewire.
 
 ## Start with kit verification
 
@@ -55,7 +75,7 @@ If the volunteer asks whether the chip responds, or wants to check it before con
 1. Ask for the game idea and clarify its controls, screen behavior, and sound if the request is underspecified.
 2. Choose a lowercase hyphenated slug and create a fresh self-contained PlatformIO project at `games/<slug>/`, using `templates/game/platformio.ini` and `templates/game/src/main.cpp` as the starting point.
 3. Never overwrite an existing game directory. If the slug exists, ask for a different name or a deliberate new version folder.
-4. Implement the game in C++ for the Arduino framework. Preserve the hardware contract above, use non-blocking timing for gameplay, debounce the button, and keep the display responsive. Add libraries to that game's `platformio.ini` only when needed.
+4. Implement the game in C++ for the Arduino framework. Preserve the hardware contract above, follow the optional extra parts table if the game uses spare buttons or LEDs, use non-blocking timing for gameplay, debounce the button, and keep the display responsive. Add libraries to that game's `platformio.ini` only when needed.
 5. Build it with `pio run -d games/<slug>`. Resolve compile errors before upload.
 6. Confirm the selected port still belongs to the kit, then upload with `pio run -d games/<slug> -t upload --upload-port <PORT>`. Do not run the erase target during normal game uploads.
 7. Use `pio device monitor -p <PORT> -b 115200` when serial output helps, then ask the volunteer to try the game and report what they see/hear. Make requested changes only within that game's folder.
