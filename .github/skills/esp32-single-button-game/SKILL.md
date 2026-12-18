@@ -29,6 +29,7 @@ Use these pins, so that a game runs on every kit wired the same way:
 | Blue LED | long leg to GPIO25, short leg to GND; HIGH turns it on |
 
 - The board prints pin names with a `G` prefix: GPIO16 is `G16`, GPIO26 is `G26`. Use the printed name when telling the volunteer where a wire goes. `G16` and `G17` sit next to `G4`.
+- Only the header row with `G4`, `G16`, `G17`, `G21`, `G22`, and `G23` is in the breadboard. The other row (`3V3`, `G25`, `G26`) hangs outside it; reach those pins with a male-female jumper wire, socket end on the pin, as the kit already does for `3V3`.
 - The kit has no resistors. The LEDs are wired directly between the pin and GND, which is the accepted practice for this kit; do not ask the volunteer to find resistors.
 - If a game needs more pins, 13, 14, 18, 19, 27, 32, and 33 are free. Avoid 0, 2, 5, 12, and 15 (they affect start-up), 1 and 3 (USB serial), and 6-11 (flash). Pins 34-39 are input only and have no pull-up.
 - Give the wiring one wire at a time, with USB unplugged, and name the pin label printed on the board. Firmware cannot sense whether an LED lights, so ask the volunteer to confirm it.
