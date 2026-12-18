@@ -25,16 +25,16 @@ Use these pins, so that a game runs on every kit wired the same way:
 | --- | --- |
 | Button 2 | GPIO16 to GND, `INPUT_PULLUP` (pressed reads LOW) |
 | Button 3 | GPIO17 to GND, `INPUT_PULLUP` (pressed reads LOW) |
-| Red LED | long leg to GPIO26, short leg to GND; HIGH turns it on |
-| Blue LED | long leg to GPIO25, short leg to GND; HIGH turns it on |
+| Red LED | long leg to GPIO18, short leg to GND; HIGH turns it on |
+| Blue LED | long leg to GPIO19, short leg to GND; HIGH turns it on |
 
-- The board prints pin names with a `G` prefix: GPIO16 is `G16`, GPIO26 is `G26`. Use the printed name when telling the volunteer where a wire goes. `G16` and `G17` sit next to `G4`.
-- Only the header row with `G4`, `G16`, `G17`, `G21`, `G22`, and `G23` is in the breadboard. The other row (`3V3`, `G25`, `G26`) hangs outside it; reach those pins with a male-female jumper wire, socket end on the pin, as the kit already does for `3V3`.
+- The board prints pin names with a `G` prefix: GPIO16 is `G16`, GPIO18 is `G18`. Use the printed name when telling the volunteer where a wire goes. `G16`, `G17`, `G18`, and `G19` are in the same row as `G4`, close to it.
+- Only the header row with `G4`, `G16`, `G17`, `G18`, `G19`, `G21`, `G22`, and `G23` is in the breadboard. The other row (`3V3`, `G13`, `G14`, `G25`, `G26`, `G27`, `G32`, `G33`) hangs outside it and can only be reached with a male-female jumper wire, socket end on the pin, as the kit already does for `3V3`. The kit has just one spare male-female wire, which is why all four extra parts use breadboard-row pins.
 - The kit has no resistors. The LEDs are wired directly between the pin and GND, which is the accepted practice for this kit; do not ask the volunteer to find resistors.
-- If a game needs more pins, 13, 14, 18, 19, 27, 32, and 33 are free. Avoid 0, 2, 5, 12, and 15 (they affect start-up), 1 and 3 (USB serial), and 6-11 (flash). Pins 34-39 are input only and have no pull-up.
+- If a game needs one more pin, 13, 14, 25, 26, 27, 32, and 33 are free, but all are on the outside row, so only one can be wired with the spare male-female wire. Avoid 0, 2, 5, 12, and 15 (they affect start-up), 1 and 3 (USB serial), and 6-11 (flash). Pins 34-39 are input only and have no pull-up.
 - Give the wiring one wire at a time, with USB unplugged, and name the pin label printed on the board. Firmware cannot sense whether an LED lights, so ask the volunteer to confirm it.
 - In the game's README, state that it needs extra parts and list each part with its pin, so someone else can wire their kit to play it.
-- Existing games on `community-games`: the two-button games read the second button on GPIO16; `dojo-duel`, `rail-rush`, and `turbo-kart` scan a list of pins and accept a second button on any of them; `whack-a-mole` predates this table and uses GPIO18 and GPIO19 for its side buttons with LEDs on GPIO25 and GPIO26. When changing an existing game, keep its pins unless the volunteer wants to rewire.
+- Existing games on `community-games`: the two-button games read the second button on GPIO16; `dojo-duel`, `rail-rush`, and `turbo-kart` scan a list of pins and accept a second button on any of them; `whack-a-mole` predates this table and differs from it: side buttons on GPIO18 and GPIO19, LEDs on GPIO25 and GPIO26. When changing an existing game, keep its pins unless the volunteer wants to rewire.
 
 ## Start with kit verification
 
